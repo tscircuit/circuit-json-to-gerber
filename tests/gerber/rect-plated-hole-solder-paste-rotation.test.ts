@@ -13,6 +13,8 @@ test("solder paste inherits rect_ccw_rotation from rectangular plated holes and 
     pad_shape: "rect",
     x: 2,
     y: 3,
+    hole_offset_x: 0,
+    hole_offset_y: 0,
     hole_diameter: 0.8,
     rect_pad_width: 1.6,
     rect_pad_height: 2.4,
