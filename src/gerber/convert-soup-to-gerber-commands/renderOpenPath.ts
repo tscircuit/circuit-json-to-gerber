@@ -26,21 +26,22 @@ export const renderOpenPath = ({
   mapY: (y: number) => number
 }) => {
   if (route.length === 0) return
+  const firstPoint = route[0]
+  if (!firstPoint) return
   const gerber = gerberBuilder().add("select_aperture", {
     aperture_number: findApertureNumber(glayer, apertureConfig),
   })
 
-  gerber.add("move_operation", {
-    x: route[0].x,
-    y: mapY(route[0].y),
-  })
-
   const isDashed = element.is_stroke_dashed === true
   if (!isDashed) {
-    for (let i = 1; i < route.length; i++) {
+    gerber.add("move_operation", {
+      x: firstPoint.x,
+      y: mapY(firstPoint.y),
+    })
+    for (const point of route.slice(1)) {
       gerber.add("plot_operation", {
-        x: route[i].x,
-        y: mapY(route[i].y),
+        x: point.x,
+        y: mapY(point.y),
       })
     }
     glayer.push(...gerber.build())
@@ -49,6 +50,9 @@ export const renderOpenPath = ({
 
   const dashLength = Math.max(0.2, (element.stroke_width ?? 0.1) * 4)
   const gapLength = dashLength
+  const cycleLength = dashLength + gapLength
+  let cycleOffset = 0
+
   for (const [start, end] of pairs(route)) {
     const dx = end.x - start.x
     const dy = end.y - start.y
@@ -58,25 +62,31 @@ export const renderOpenPath = ({
     const ux = dx / length
     const uy = dy / length
     let distance = 0
-    while (distance < length) {
-      const dashEndDistance = Math.min(distance + dashLength, length)
-      const dashStart = {
-        x: start.x + ux * distance,
-        y: start.y + uy * distance,
+    while (distance < length - 1e-9) {
+      if (cycleOffset < dashLength - 1e-9) {
+        const stepLength = Math.min(dashLength - cycleOffset, length - distance)
+        const dashEndDistance = distance + stepLength
+        gerber.add("move_operation", {
+          x: start.x + ux * distance,
+          y: mapY(start.y + uy * distance),
+        })
+        gerber.add("plot_operation", {
+          x: start.x + ux * dashEndDistance,
+          y: mapY(start.y + uy * dashEndDistance),
+        })
+        distance = dashEndDistance
+        cycleOffset += stepLength
+      } else {
+        const skipLength = Math.min(
+          cycleLength - cycleOffset,
+          length - distance,
+        )
+        distance += skipLength
+        cycleOffset += skipLength
       }
-      const dashEnd = {
-        x: start.x + ux * dashEndDistance,
-        y: start.y + uy * dashEndDistance,
+      if (cycleOffset >= cycleLength - 1e-9) {
+        cycleOffset = 0
       }
-      gerber.add("move_operation", {
-        x: dashStart.x,
-        y: mapY(dashStart.y),
-      })
-      gerber.add("plot_operation", {
-        x: dashEnd.x,
-        y: mapY(dashEnd.y),
-      })
-      distance += dashLength + gapLength
     }
   }
 
