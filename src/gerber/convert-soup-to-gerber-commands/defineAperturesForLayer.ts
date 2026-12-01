@@ -421,6 +421,34 @@ export const getApertureConfigFromPcbFabricationNoteDimension = (
   }
 }
 
+/**
+ * Rounded rect paste is flashed with the same ROUNDRECT macro as rounded pads,
+ * with the rotation baked into the macro instead of an LR command.
+ */
+export const getRoundedSolderPasteApertureConfig = ({
+  paste,
+  rotationDegrees,
+  flipYAxis,
+}: {
+  paste: PcbSolderPaste
+  rotationDegrees: number
+  flipYAxis: boolean
+}): ApertureTemplateConfig | undefined => {
+  if (paste.shape !== "rect" && paste.shape !== "rotated_rect") return undefined
+  const cornerRadius = getClampedRoundedRectCornerRadius(
+    paste.width,
+    paste.height,
+    paste.corner_radius,
+  )
+  if (cornerRadius <= 0) return undefined
+  return getRoundedRectApertureConfig(
+    paste.width,
+    paste.height,
+    cornerRadius,
+    rotationDegrees * (flipYAxis ? -1 : 1),
+  )
+}
+
 export const getApertureConfigFromPcbSolderPaste = (
   elm: PcbSolderPaste,
   rotationDegrees = "ccw_rotation" in elm ? elm.ccw_rotation : 0,
@@ -742,6 +770,15 @@ function getAllApertureTemplateConfigsForLayer({
       if (isFabricationLayer) continue
       if (elm.layer === layer) {
         if (elm.shape === "polygon" && !glayer_name.endsWith("_Paste")) continue
+        const roundedPasteConfig = getRoundedSolderPasteApertureConfig({
+          paste: elm,
+          rotationDegrees: getSolderPasteRotation(elm, circuitJson),
+          flipYAxis: flip_y_axis,
+        })
+        if (roundedPasteConfig) {
+          addConfigIfNew(roundedPasteConfig)
+          continue
+        }
         if (
           elm.shape === "oval" ||
           elm.shape === "polygon" ||
