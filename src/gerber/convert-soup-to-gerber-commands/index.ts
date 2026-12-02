@@ -29,6 +29,7 @@ import {
   getApertureConfigFromPcbSmtpad,
   getApertureConfigFromPcbSmtpadSoldermask,
   getApertureConfigFromPcbSolderPaste,
+  getRoundedSolderPasteApertureConfig,
   getApertureConfigFromOuterDiameter,
 } from "./defineAperturesForLayer"
 import type { PcbCutout } from "circuit-json"
@@ -1476,6 +1477,27 @@ export const convertCircuitJsonToGerberCommands = (
                 height: element.height,
               }),
             })
+            continue
+          }
+
+          const roundedPasteConfig = getRoundedSolderPasteApertureConfig({
+            paste: element,
+            rotationDegrees: getSolderPasteRotation(element, circuitJson),
+            flipYAxis: opts.flip_y_axis ?? false,
+          })
+          if (roundedPasteConfig) {
+            const glayer = glayers[getGerberLayerName(layer, "paste")]
+            glayer.push(
+              ...gerberBuilder()
+                .add("select_aperture", {
+                  aperture_number: findApertureNumber(
+                    glayer,
+                    roundedPasteConfig,
+                  ),
+                })
+                .add("flash_operation", { x: element.x, y: mfy(element.y) })
+                .build(),
+            )
             continue
           }
 
