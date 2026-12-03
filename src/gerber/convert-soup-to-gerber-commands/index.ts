@@ -1433,8 +1433,8 @@ export const convertCircuitJsonToGerberCommands = (
         }
       } else if (element.type === "pcb_solder_paste") {
         if (element.layer === layer && isOuterLayerRef(layer)) {
+          const glayer = glayers[getGerberLayerName(layer, "paste")]
           if (element.shape === "polygon") {
-            const glayer = glayers[getGerberLayerName(layer, "paste")]
             // Contour points are world PCB mm (+X right, +Y up). The shared
             // region emitter applies the optional Gerber Y reflection.
             addClosedRegionFromPoints({
@@ -1465,7 +1465,6 @@ export const convertCircuitJsonToGerberCommands = (
             continue
           }
           if (element.shape === "oval") {
-            const glayer = glayers[getGerberLayerName(layer, "paste")]
             addClosedRegionFromPoints({
               target: glayer,
               apertureSource: glayer,
@@ -1479,12 +1478,11 @@ export const convertCircuitJsonToGerberCommands = (
             continue
           }
 
+          const rotation = getSolderPasteRotation(element, circuitJson)
           if (
             element.shape === "rotated_rect" ||
-            (element.shape === "rect" &&
-              getSolderPasteRotation(element, circuitJson) !== 0)
+            (element.shape === "rect" && rotation !== 0)
           ) {
-            const glayer = glayers[getGerberLayerName(layer, "paste")]
             addClosedRegionFromPoints({
               target: glayer,
               apertureSource: glayer,
@@ -1492,43 +1490,24 @@ export const convertCircuitJsonToGerberCommands = (
                 center: { x: element.x, y: element.y },
                 width: element.width,
                 height: element.height,
-                ccwRotationDegrees: getSolderPasteRotation(
-                  element,
-                  circuitJson,
-                ),
+                ccwRotationDegrees: rotation,
               }),
             })
             continue
           }
 
-          const glayer = glayers[getGerberLayerName(layer, "paste")]
-          const rotation = getSolderPasteRotation(element, circuitJson)
-          const isPill =
-            element.shape === "pill" || element.shape === "rotated_pill"
           const apertureConfig = getApertureConfigFromPcbSolderPaste(
             element,
             rotation,
             opts.flip_y_axis,
           )
-          // Pill apertures already contain the complete, optionally reflected
-          // geometry. Applying LR as well would rotate them a second time.
-          const loadRotation = isPill ? 0 : rotation
-
           const aperture_number = findApertureNumber(glayer, apertureConfig)
-
-          const gb = gerberBuilder().add("select_aperture", {
-            aperture_number,
-          })
-          if (loadRotation) {
-            gb.add("load_rotation", {
-              rotation_degrees: loadRotation,
-            })
-          }
-          gb.add("flash_operation", { x: element.x, y: mfy(element.y) })
-          if (loadRotation) {
-            gb.add("load_rotation", { rotation_degrees: 0 })
-          }
-          glayer.push(...gb.build())
+          glayer.push(
+            ...gerberBuilder()
+              .add("select_aperture", { aperture_number })
+              .add("flash_operation", { x: element.x, y: mfy(element.y) })
+              .build(),
+          )
         }
       } else if (element.type === "pcb_plated_hole") {
         if (element.layers.includes(layer as any)) {

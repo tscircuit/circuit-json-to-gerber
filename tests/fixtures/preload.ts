@@ -23,6 +23,7 @@ type GerberLayerSnapshotOptions = {
 type GerberLayerOverlaySnapshotOptions = {
   colors?: Record<string, string>
   backgroundColor?: string
+  width?: number
 }
 
 type CircuitJsonPcbGerberSnapshotOptions = GerberLayerOverlaySnapshotOptions & {
@@ -527,13 +528,16 @@ const renderGerberLayerOverlaySvg = async (
     Math.abs(reflectionY) < 1e-9
       ? "scale(1,-1)"
       : `translate(0,${reflectionY}) scale(1,-1)`
+  const dimensions = opts.width
+    ? `width="${opts.width}" height="${(opts.width * viewBox.height) / viewBox.width}"`
+    : `width="${viewBox.width / 1000}mm" height="${viewBox.height / 1000}mm"`
 
   return [
     '<svg version="1.1" xmlns="http://www.w3.org/2000/svg" ',
     'xmlns:xlink="http://www.w3.org/1999/xlink" ',
     'stroke-linecap="round" stroke-linejoin="round" stroke-width="0" ',
     `fill-rule="evenodd" viewBox="${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}" `,
-    `width="${viewBox.width / 1000}mm" height="${viewBox.height / 1000}mm">`,
+    `${dimensions}>`,
     `<defs>${defs}</defs>`,
     `<rect x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${opts.backgroundColor ?? "#666666"}"/>`,
     `<g transform="${layerTransform}">${layerGroups}</g>`,

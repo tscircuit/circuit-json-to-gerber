@@ -742,24 +742,17 @@ function getAllApertureTemplateConfigsForLayer({
       if (isFabricationLayer) continue
       if (elm.layer === layer) {
         if (elm.shape === "polygon" && !glayer_name.endsWith("_Paste")) continue
+        const rotation = getSolderPasteRotation(elm, circuitJson)
         if (
           elm.shape === "oval" ||
           elm.shape === "polygon" ||
           elm.shape === "rotated_rect" ||
-          (elm.shape === "rect" &&
-            getSolderPasteRotation(elm, circuitJson) !== 0)
+          (elm.shape === "rect" && rotation !== 0)
         ) {
           addConfigIfNew(REGION_APERTURE_CONFIG)
           continue
         }
-        addConfigIfNew(
-          getApertureConfigFromPcbSolderPaste(
-            elm,
-            elm.shape === "pill" || elm.shape === "rotated_pill"
-              ? getSolderPasteRotation(elm, circuitJson)
-              : 0,
-          ),
-        )
+        addConfigIfNew(getApertureConfigFromPcbSolderPaste(elm, rotation))
       }
     } else if (elm.type === "pcb_plated_hole") {
       if (isFabricationLayer) continue
