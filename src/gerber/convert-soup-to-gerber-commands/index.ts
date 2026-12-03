@@ -78,6 +78,8 @@ import {
   getSolidCutoutOutlinePolygon,
 } from "../utils/boardCutoutGeometry"
 import { emitCutoutEdgeCuts } from "../utils/emitCutoutEdgeCuts"
+import { emitPathCutoutEdgeCuts } from "../utils/path-cutout/emitPathCutoutEdgeCuts"
+import { getMergedPathCutoutPolygons } from "../utils/path-cutout/getMergedPathCutoutPolygons"
 import {
   getRotatedRectPoints,
   isGeometryChangingRectRotation,
@@ -300,13 +302,16 @@ export const convertCircuitJsonToGerberCommands = (
 
   // Only cutouts that straddle the board edge are subtracted from the outline.
   // Internal cutouts stay as standalone CW Edge.Cuts loops (see pcb_cutout branch).
-  const solidCutoutPolygons = circuitJson
-    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
-    .filter((cutout) =>
-      doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
-    )
-    .map(getSolidCutoutOutlinePolygon)
-    .filter((polygon): polygon is Polygon => polygon !== null)
+  const solidCutoutPolygons = [
+    ...circuitJson
+      .filter((element): element is PcbCutout => element.type === "pcb_cutout")
+      .filter((cutout) =>
+        doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
+      )
+      .map(getSolidCutoutOutlinePolygon)
+      .filter((polygon): polygon is Polygon => polygon !== null),
+    ...getMergedPathCutoutPolygons({ circuitJson, boardOutlinePolygons }),
+  ]
 
   const renderPillFlash = ({
     glayer,
@@ -1902,6 +1907,17 @@ export const convertCircuitJsonToGerberCommands = (
         glayer.push(...gerberBuild.build())
       } else if (element.type === "pcb_cutout") {
         if (layer === "edgecut") {
+          if (element.shape === "path") {
+            emitPathCutoutEdgeCuts({
+              cutout: element,
+              ecLayer: glayers.Edge_Cuts,
+              boardOutlinePolygons,
+              hasBoard,
+              hasPanel,
+              mfy,
+            })
+            continue
+          }
           // Skip cutouts that overlap the board edge — they are already merged
           // into the board outline polygon above and must not be double-emitted.
           if (
