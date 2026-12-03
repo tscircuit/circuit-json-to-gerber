@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
 import { pcb_trace, pcb_smtpad } from "circuit-json"
-import { convertCircuitJsonToGerberFiles } from "src/index"
+import {
+  convertCircuitJsonToGerberCommands,
+  convertCircuitJsonToGerberFiles,
+} from "src/index"
 import { renderGerberFileSvg } from "../fixtures/render-gerber-file-svg"
 
 test("quadratic teardrop at C2 on an autorouted AS5600 board", async () => {
@@ -43,7 +46,7 @@ test("quadratic teardrop at C2 on an autorouted AS5600 board", async () => {
   )
   await expect(`<svg xmlns="http://www.w3.org/2000/svg" width="420" height="452" viewBox="0 0 420 452">
     <rect width="100%" height="100%" fill="white"/>
-    <text x="20" y="30" font-family="sans-serif" font-size="17">C2 is missing its 0.15 to 0.64 mm teardrop</text>
+    <text x="20" y="30" font-family="sans-serif" font-size="17">C2 widens from 0.15 to 0.64 mm</text>
     ${copper}
   </svg>`).toMatchSvgSnapshot(import.meta.path, "trace-teardrop")
 })
@@ -73,6 +76,43 @@ test("maximum width of a linear taper in exported copper", async () => {
     "red",
   )
   // The plot height in microns measures the widest part of this horizontal trace.
-  // The exporter currently loses the 1.2 mm end.
-  expect(viewBox[3] / 1000).toBeCloseTo(0.2, 3)
+  expect(viewBox[3] / 1000).toBeCloseTo(1.2, 3)
+})
+
+test("quadratic copper follows the same curve in either routing direction", () => {
+  // Normalize the length to 1 mm so x is the distance fraction from the narrow end.
+  const narrow = {
+    route_type: "wire",
+    layer: "bottom",
+    x: 0,
+    y: 0,
+    width: 0.15,
+  }
+  const wide = { ...narrow, x: 1, width: 0.64 }
+  for (const [start, end] of [
+    [narrow, wide],
+    [wide, narrow],
+  ]) {
+    const trace = pcb_trace.parse({
+      type: "pcb_trace",
+      pcb_trace_id: "taper",
+      route: [
+        {
+          ...start,
+          start_width: start.width,
+          end_width: end.width,
+          width_interpolation_mode: "quadratic",
+        },
+        end,
+      ],
+    })
+    const { B_Cu } = convertCircuitJsonToGerberCommands([trace])
+    const edge = B_Cu.filter(
+      (c) => c.command_code === "D01" || c.command_code === "D02",
+    )
+    expect(edge.some((p) => p.x > 0 && p.x < 1)).toBe(true)
+    for (const { x, y } of edge) {
+      expect(2 * Math.abs(y)).toBeCloseTo(0.15 + 0.49 * x * x, 5)
+    }
+  }
 })
