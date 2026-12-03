@@ -1,3 +1,4 @@
+import { getTaperOutline, isTaper } from "./getTaperOutline"
 import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
@@ -937,6 +938,14 @@ export const convertCircuitJsonToGerberCommands = (
               if (a.x === bPoint.x && a.y === bPoint.y) continue
 
               const glayer = glayers[getGerberLayerName(layer, "copper")]
+              if (isTaper(a)) {
+                addClosedRegionFromPoints({
+                  target: glayer,
+                  apertureSource: glayer,
+                  points: getTaperOutline(a, bPoint),
+                })
+                continue
+              }
               glayer.push(
                 ...gerberBuilder()
                   .add("select_aperture", {
