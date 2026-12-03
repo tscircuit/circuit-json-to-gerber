@@ -1,4 +1,4 @@
-import { getTaperOutline, isTaper } from "./getTaperOutline"
+import { getTaperOutline } from "./getTaperOutline"
 import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
@@ -409,21 +409,21 @@ export const convertCircuitJsonToGerberCommands = (
     apertureSource,
     points,
     apertureFunction,
+    apertureNumber,
   }: {
     target: AnyGerberCommand[]
     apertureSource: AnyGerberCommand[]
     points: Array<{ x: number; y: number }>
     apertureFunction?: CopperApertureFunction
+    apertureNumber?: number
   }) => {
     if (points.length === 0) return
 
-    const regionApertureNumber = getRegionApertureNumber(
-      apertureSource,
-      apertureFunction,
-    )
     const regionBuilder = gerberBuilder()
       .add("select_aperture", {
-        aperture_number: regionApertureNumber,
+        aperture_number:
+          apertureNumber ??
+          getRegionApertureNumber(apertureSource, apertureFunction),
       })
       .add("start_region_statement", {})
 
@@ -938,21 +938,23 @@ export const convertCircuitJsonToGerberCommands = (
               if (a.x === bPoint.x && a.y === bPoint.y) continue
 
               const glayer = glayers[getGerberLayerName(layer, "copper")]
-              if (isTaper(a)) {
+              const apertureNumber = findApertureNumber(glayer, {
+                trace_width: a.width,
+              })
+              const outline = getTaperOutline(a, bPoint)
+              if (outline) {
+                // A region takes its shape from the outline, so reuse the trace aperture.
                 addClosedRegionFromPoints({
                   target: glayer,
                   apertureSource: glayer,
-                  points: getTaperOutline(a, bPoint),
+                  apertureNumber,
+                  points: outline,
                 })
                 continue
               }
               glayer.push(
                 ...gerberBuilder()
-                  .add("select_aperture", {
-                    aperture_number: findApertureNumber(glayer, {
-                      trace_width: a.width,
-                    }),
-                  })
+                  .add("select_aperture", { aperture_number: apertureNumber })
                   .add("move_operation", { x: a.x, y: mfy(a.y) })
                   .add("plot_operation", { x: bPoint.x, y: mfy(bPoint.y) })
                   .build(),

@@ -1,4 +1,3 @@
-import { isTaper } from "./getTaperOutline"
 import type {
   PCBHole,
   LayerRef,
@@ -920,15 +919,6 @@ function getAllApertureTemplateConfigsForLayer({
   }
 
   const needsRegionAperture = circuitJson.some((elm) => {
-    if (elm.type === "pcb_trace" && isCopperLayer) {
-      return elm.route.some(
-        (point) =>
-          point.route_type === "wire" &&
-          point.layer === layer &&
-          isTaper(point),
-      )
-    }
-
     if (elm.type === "pcb_copper_pour") {
       if (elm.layer !== layer) return false
       if (isCopperLayer) return true
