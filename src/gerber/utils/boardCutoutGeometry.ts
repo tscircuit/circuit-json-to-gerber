@@ -13,7 +13,11 @@ import polygonClipping, {
   type Ring,
 } from "polygon-clipping"
 import { applyToPoint, compose, rotate, translate } from "transformation-matrix"
-import { getBoundFromCenteredRect } from "@tscircuit/math-utils"
+import {
+  doBoundsOverlap,
+  getBoundsFromPoints,
+  getBoundFromCenteredRect,
+} from "@tscircuit/math-utils"
 
 type SolidCutoutInCircuitJson =
   | PcbCutoutRect
@@ -156,73 +160,56 @@ export const isCircleCutoutInCircuitJson = (
 ): element is PcbCutoutCircle =>
   element.type === "pcb_cutout" && element.shape === "circle"
 
-/**
- * Use when classifying whether a solid cutout should be merged into the board outline.
- */
-export const doesSolidCutoutOverlapBoardEdge = ({
-  cutout,
-  boardOutlinePolygons,
-}: {
-  cutout: PcbCutout
-  boardOutlinePolygons: Polygon[]
-}) => {
-  const cutoutOutlinePolygon = getSolidCutoutOutlinePolygon(cutout)
-  if (!cutoutOutlinePolygon) return false
+// Clip connected openings together. Keep isolated internal cutouts on the
+// native Gerber path so circles and rounded corners retain their exact arcs.
+export function classifyBoardCutouts(
+  circuitJson: AnyCircuitElement[],
+  boards: Polygon[],
+) {
+  const merged = new Map<PcbCutout, Polygon>()
+  const internal = new Set<PcbCutout>()
+  if (!boards.length) return { merged, internal }
 
-  return boardOutlinePolygons.some((boardOutlinePolygon) => {
-    const overlapsBoard =
-      polygonClipping.intersection(boardOutlinePolygon, cutoutOutlinePolygon)
-        .length > 0
-    if (!overlapsBoard) return false
+  const candidates = []
+  for (const cutout of circuitJson) {
+    if (cutout.type !== "pcb_cutout") continue
+    const polygon = getSolidCutoutOutlinePolygon(cutout)
+    if (!polygon) continue
+    const bounds = getBoundsFromPoints(polygon[0].map(([x, y]) => ({ x, y })))
+    if (!bounds) continue
 
-    const extendsOutsideBoard =
-      polygonClipping.difference(cutoutOutlinePolygon, boardOutlinePolygon)
-        .length > 0
-    if (extendsOutsideBoard) return true
+    for (const board of boards) {
+      if (!polygonClipping.intersection(board, polygon).length) continue
+      // A flush notch removes material without adding a hole.
+      const addsHole = polygonClipping
+        .difference(board, polygon)
+        .some((part) => part.length > 1)
+      if (!addsHole || polygonClipping.difference(polygon, board).length) {
+        merged.set(cutout, polygon)
+      } else {
+        internal.add(cutout)
+      }
+    }
+    if (merged.has(cutout) || internal.has(cutout))
+      candidates.push({ cutout, polygon, bounds })
+  }
 
-    // Flush with the board edge: it notches the outline instead of adding a hole.
-    return !doesSubtractingCutoutAddHole({
-      boardOutlinePolygon,
-      cutoutOutlinePolygon,
-    })
-  })
+  candidates.sort((a, b) => a.bounds.minX - b.bounds.minX)
+  for (const [i, a] of candidates.entries()) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const b = candidates[j]
+      if (b.bounds.minX > a.bounds.maxX) break
+      if (merged.has(a.cutout) && merged.has(b.cutout)) continue
+      if (!doBoundsOverlap(a.bounds, b.bounds)) continue
+      // A single union polygon includes overlaps and shared edges, but
+      // excludes point contacts. The final board subtraction joins whole chains.
+      if (polygonClipping.union(a.polygon, b.polygon).length !== 1) continue
+      merged.set(a.cutout, a.polygon)
+      merged.set(b.cutout, b.polygon)
+    }
+  }
+  return { merged, internal }
 }
-
-const countHoles = (polygons: Polygon[]) =>
-  polygons.reduce((holeCount, polygon) => holeCount + polygon.length - 1, 0)
-
-/** True when the cutout is fully internal, i.e. subtracting it adds a hole. */
-const doesSubtractingCutoutAddHole = ({
-  boardOutlinePolygon,
-  cutoutOutlinePolygon,
-}: {
-  boardOutlinePolygon: Polygon
-  cutoutOutlinePolygon: Polygon
-}) =>
-  countHoles(
-    polygonClipping.difference(boardOutlinePolygon, cutoutOutlinePolygon),
-  ) > countHoles([boardOutlinePolygon])
-
-/**
- * Use before Edge.Cuts emission to collect only the cutout polygons that merge
- * into the board outline instead of being emitted as separate closed loops.
- */
-export const getCutoutOutlinePolygonsMergedIntoBoard = ({
-  circuitJson,
-  boardOutlinePolygons,
-}: {
-  circuitJson: AnyCircuitElement[]
-  boardOutlinePolygons: Polygon[]
-}): Polygon[] =>
-  circuitJson
-    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
-    .filter((cutout) =>
-      doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
-    )
-    .map(getSolidCutoutOutlinePolygon)
-    .filter((cutoutOutlinePolygon): cutoutOutlinePolygon is Polygon => {
-      return cutoutOutlinePolygon !== null
-    })
 
 /**
  * Use after collecting merged cutout polygons to produce the final board outline
@@ -242,33 +229,5 @@ export const subtractCutoutOutlinePolygonsFromBoardOutline = ({
   return polygonClipping.difference(
     boardOutlinePolygon,
     ...mergedCutoutOutlinePolygons,
-  )
-}
-
-/**
- * Returns true when a solid cutout lies entirely within the board outline and
- * does NOT overlap the board edge.  Such cutouts must stay on Edge.Cuts as
- * standalone closed loops (not merged into the outer outline), and they must
- * be drawn CW so that gerber viewers using the non-zero / even-odd fill rule
- * treat the loop as a hole instead of additional filled material.
- */
-export const isCutoutFullyInternal = ({
-  cutout,
-  boardOutlinePolygons,
-}: {
-  cutout: PcbCutout
-  boardOutlinePolygons: Polygon[]
-}): boolean => {
-  const cutoutOutlinePolygon = getSolidCutoutOutlinePolygon(cutout)
-  if (!cutoutOutlinePolygon) return false
-
-  return boardOutlinePolygons.some(
-    (boardOutlinePolygon) =>
-      // Has overlap with the board interior …
-      polygonClipping.intersection(boardOutlinePolygon, cutoutOutlinePolygon)
-        .length > 0 &&
-      // … but does not extend outside it at all.
-      polygonClipping.difference(cutoutOutlinePolygon, boardOutlinePolygon)
-        .length === 0,
   )
 }
