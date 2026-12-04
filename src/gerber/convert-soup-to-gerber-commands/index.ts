@@ -574,26 +574,26 @@ export const convertCircuitJsonToGerberCommands = (
       transformMatrix ? applyToPoint(transformMatrix, point) : point
 
     if (element.is_knockout) {
-      const padding = element.knockout_padding ?? {
-        left: 0.2,
-        right: 0.2,
-        top: 0.2,
-        bottom: 0.2,
+      const padding = {
+        left: element.knockout_padding?.left ?? 0.2,
+        right: element.knockout_padding?.right ?? 0.2,
+        top: element.knockout_padding?.top ?? 0.2,
+        bottom: element.knockout_padding?.bottom ?? 0.2,
       }
 
       const paddedRect = [
-        { x: initialX - padding.left, y: initialY - padding.top },
+        { x: initialX - padding.left, y: initialY - padding.bottom },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY - padding.top,
+          y: initialY - padding.bottom,
         },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
         {
           x: initialX - padding.left,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
       ].map(applyTransform)
 
