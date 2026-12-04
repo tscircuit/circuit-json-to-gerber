@@ -24,6 +24,8 @@ import {
   getApertureConfigFromPcbCopperText,
   getApertureConfigFromPcbFabricationNotePath,
   getApertureConfigFromPcbFabricationNoteText,
+  getFilledFabricationPathPoints,
+  hasFabricationNoteStroke,
   getApertureConfigFromPcbSilkscreenPath,
   getApertureConfigFromPcbSilkscreenText,
   getApertureConfigFromPcbSmtpad,
@@ -1168,15 +1170,28 @@ export const convertCircuitJsonToGerberCommands = (
         isOuterLayerRef(layer)
       ) {
         if (element.layer === layer) {
-          renderOpenPath({
-            element,
-            glayer:
-              glayers[getGerberLayerName(layer as LayerRef, "fabrication")],
-            apertureConfig:
-              getApertureConfigFromPcbFabricationNotePath(element),
-            route: element.route,
-            mapY: mfy,
-          })
+          const glayer =
+            glayers[getGerberLayerName(layer as LayerRef, "fabrication")]
+          if (element.is_filled === true) {
+            const fillPoints = getFilledFabricationPathPoints(element.route)
+            if (fillPoints.length >= 3) {
+              addClosedRegionFromPoints({
+                target: glayer,
+                apertureSource: glayer,
+                points: fillPoints,
+              })
+            }
+          }
+          if (hasFabricationNoteStroke(element)) {
+            renderOpenPath({
+              element,
+              glayer,
+              apertureConfig:
+                getApertureConfigFromPcbFabricationNotePath(element),
+              route: element.route,
+              mapY: mfy,
+            })
+          }
         }
       } else if (
         element.type === "pcb_fabrication_note_rect" &&
@@ -1195,7 +1210,7 @@ export const convertCircuitJsonToGerberCommands = (
             })
           }
 
-          if (element.has_stroke !== false) {
+          if (hasFabricationNoteStroke(element)) {
             renderOpenPath({
               element,
               glayer,

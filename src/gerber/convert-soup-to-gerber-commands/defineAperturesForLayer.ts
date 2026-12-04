@@ -397,6 +397,25 @@ export const getApertureConfigFromPcbFabricationNoteText = (
   throw new Error(`Provide font_size for: ${elm as any}`)
 }
 
+export const hasFabricationNoteStroke = (
+  elm: PcbFabricationNotePath | PcbFabricationNoteRect,
+): boolean =>
+  elm.has_stroke !== false &&
+  (typeof elm.stroke_width !== "number" || elm.stroke_width > 0)
+
+export const getFilledFabricationPathPoints = (
+  route: PcbFabricationNotePath["route"],
+) => {
+  if (
+    route.length > 1 &&
+    route[0].x === route[route.length - 1].x &&
+    route[0].y === route[route.length - 1].y
+  ) {
+    return route.slice(0, -1)
+  }
+  return route
+}
+
 export const getApertureConfigFromPcbFabricationNotePath = (
   elm: PcbFabricationNotePath | PcbFabricationNoteRect,
 ): ApertureTemplateConfig => {
@@ -899,11 +918,18 @@ function getAllApertureTemplateConfigsForLayer({
       if (isFabricationLayer && elm.layer === layer)
         addConfigIfNew(getApertureConfigFromPcbFabricationNoteText(elm))
     } else if (elm.type === "pcb_fabrication_note_path") {
-      if (isFabricationLayer && elm.layer === layer)
-        addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
+      if (isFabricationLayer && elm.layer === layer) {
+        if (hasFabricationNoteStroke(elm))
+          addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
+        if (
+          elm.is_filled === true &&
+          getFilledFabricationPathPoints(elm.route).length >= 3
+        )
+          addConfigIfNew(REGION_APERTURE_CONFIG)
+      }
     } else if (elm.type === "pcb_fabrication_note_rect") {
       if (isFabricationLayer && elm.layer === layer) {
-        if (elm.has_stroke !== false)
+        if (hasFabricationNoteStroke(elm))
           addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
         if (elm.is_filled === true) addConfigIfNew(REGION_APERTURE_CONFIG)
       }
