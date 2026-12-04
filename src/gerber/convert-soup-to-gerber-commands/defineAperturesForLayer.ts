@@ -877,11 +877,14 @@ function getAllApertureTemplateConfigsForLayer({
       if (!isFabricationLayer)
         addConfigIfNew(getApertureConfigFromPcbSilkscreenPath(elm))
     } else if (isSilkscreenShape(elm)) {
-      if (!isFabricationLayer) {
-        addConfigIfNew({
-          standard_template_code: "C",
-          diameter: (elm as any).stroke_width ?? 0.1,
-        })
+      if (glayer_name.endsWith("_SilkScreen") && elm.layer === layer) {
+        const strokeWidth = (elm as any).stroke_width ?? 0.1
+        if ((elm as any).has_stroke !== false && strokeWidth > 0) {
+          addConfigIfNew({
+            standard_template_code: "C",
+            diameter: strokeWidth,
+          })
+        }
         if ((elm as any).is_filled === true) {
           addConfigIfNew(REGION_APERTURE_CONFIG)
         }
@@ -903,8 +906,11 @@ function getAllApertureTemplateConfigsForLayer({
         addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
     } else if (elm.type === "pcb_fabrication_note_rect") {
       if (isFabricationLayer && elm.layer === layer) {
-        if (elm.has_stroke !== false)
-          addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
+        const strokeAperture = getApertureConfigFromPcbFabricationNotePath(elm)
+        const strokeDiameter =
+          "diameter" in strokeAperture ? strokeAperture.diameter : 0
+        if (elm.has_stroke !== false && strokeDiameter > 0)
+          addConfigIfNew(strokeAperture)
         if (elm.is_filled === true) addConfigIfNew(REGION_APERTURE_CONFIG)
       }
     } else if (elm.type === "pcb_fabrication_note_dimension") {
