@@ -1076,7 +1076,8 @@ export const convertCircuitJsonToGerberCommands = (
             // Mirror the fabrication rect handling: fill when is_filled, and
             // stroke unless has_stroke is explicitly false.
             const isFilled = (element as any).is_filled === true
-            const isStroked = (element as any).has_stroke !== false
+            const isStroked =
+              (element as any).has_stroke !== false && stroke.strokeWidth > 0
 
             if (isFilled) {
               addClosedRegionFromPoints({
@@ -1195,12 +1196,15 @@ export const convertCircuitJsonToGerberCommands = (
             })
           }
 
-          if (element.has_stroke !== false) {
+          const strokeAperture =
+            getApertureConfigFromPcbFabricationNotePath(element)
+          const strokeDiameter =
+            "diameter" in strokeAperture ? strokeAperture.diameter : 0
+          if (element.has_stroke !== false && strokeDiameter > 0) {
             renderOpenPath({
               element,
               glayer,
-              apertureConfig:
-                getApertureConfigFromPcbFabricationNotePath(element),
+              apertureConfig: strokeAperture,
               route: [...points, points[0]],
               mapY: mfy,
             })
