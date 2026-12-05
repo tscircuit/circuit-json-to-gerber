@@ -1318,7 +1318,7 @@ export const convertCircuitJsonToGerberCommands = (
             continue
           }
 
-          for (const { glayer, apertureConfig } of [
+          const smtpadLayersToRender = [
             {
               glayer: glayers[getGerberLayerName(layer, "copper")],
               apertureConfig: getApertureConfigFromPcbSmtpad(
@@ -1326,20 +1326,18 @@ export const convertCircuitJsonToGerberCommands = (
                 opts.flip_y_axis,
               ),
             },
-            {
+          ]
+          if (element.is_covered_with_solder_mask !== true) {
+            smtpadLayersToRender.push({
               glayer: glayers[getGerberLayerName(layer, "soldermask")],
               apertureConfig: getApertureConfigFromPcbSmtpadSoldermask(
                 element,
                 opts.flip_y_axis,
               ),
-            },
-          ]) {
-            if (
-              element.is_covered_with_solder_mask === true &&
-              glayer === glayers[getGerberLayerName(layer, "soldermask")]
-            ) {
-              continue
-            }
+            })
+          }
+
+          for (const { glayer, apertureConfig } of smtpadLayersToRender) {
             // A negative mask margin can remove the rounded corners. Preserve
             // orientation with a region when the mask becomes a plain rectangle.
             if (
