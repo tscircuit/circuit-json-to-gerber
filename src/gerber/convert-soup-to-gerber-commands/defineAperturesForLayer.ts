@@ -397,6 +397,35 @@ export const getApertureConfigFromPcbFabricationNoteText = (
   throw new Error(`Provide font_size for: ${elm as any}`)
 }
 
+export const getFilledFabricationPathPoints = (
+  route: Array<{ x: number; y: number }>,
+) => {
+  const points: Array<{ x: number; y: number }> = []
+  for (const point of route) {
+    const prev = points[points.length - 1]
+    if (prev && prev.x === point.x && prev.y === point.y) continue
+    points.push(point)
+  }
+  if (points.length > 1) {
+    const first = points[0]!
+    const last = points[points.length - 1]!
+    if (first.x === last.x && first.y === last.y) {
+      points.pop()
+    }
+  }
+  return points.length >= 3 ? points : []
+}
+
+export const shouldStrokeFabricationElement = (
+  elm: PcbFabricationNotePath | PcbFabricationNoteRect,
+) => {
+  if (elm.has_stroke === false) return false
+  if ("stroke_width" in elm && typeof elm.stroke_width === "number") {
+    return elm.stroke_width > 0
+  }
+  return true
+}
+
 export const getApertureConfigFromPcbFabricationNotePath = (
   elm: PcbFabricationNotePath | PcbFabricationNoteRect,
 ): ApertureTemplateConfig => {
@@ -899,11 +928,18 @@ function getAllApertureTemplateConfigsForLayer({
       if (isFabricationLayer && elm.layer === layer)
         addConfigIfNew(getApertureConfigFromPcbFabricationNoteText(elm))
     } else if (elm.type === "pcb_fabrication_note_path") {
-      if (isFabricationLayer && elm.layer === layer)
-        addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
+      if (isFabricationLayer && elm.layer === layer) {
+        if (shouldStrokeFabricationElement(elm))
+          addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
+        if (
+          elm.is_filled === true &&
+          getFilledFabricationPathPoints(elm.route).length >= 3
+        )
+          addConfigIfNew(REGION_APERTURE_CONFIG)
+      }
     } else if (elm.type === "pcb_fabrication_note_rect") {
       if (isFabricationLayer && elm.layer === layer) {
-        if (elm.has_stroke !== false)
+        if (shouldStrokeFabricationElement(elm))
           addConfigIfNew(getApertureConfigFromPcbFabricationNotePath(elm))
         if (elm.is_filled === true) addConfigIfNew(REGION_APERTURE_CONFIG)
       }
