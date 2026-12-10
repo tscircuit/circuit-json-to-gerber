@@ -37,6 +37,7 @@
     "commander": "^12.1.0",
     "format-si-unit": "^0.0.7",
     "gerber-to-svg": "^4.2.8",
+    "gerber-parser": "4.2.7",
     "gerberts": "^0.0.3",
     "jszip": "^3.10.1",
     "pcb-stackup": "^4.2.8",
