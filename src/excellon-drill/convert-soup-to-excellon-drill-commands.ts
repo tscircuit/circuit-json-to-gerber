@@ -669,16 +669,13 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
           const endX = centerX + endPoint.x
           const endY = (centerY + endPoint.y) * yMultiplier
 
-          builder
-            .add("drill_at", {
-              x: startX,
-              y: startY,
-            })
-            .add("G85", {
-              x: endX,
-              y: endY,
-              width: minDim,
-            })
+          builder.add("G85", {
+            start_x: startX,
+            start_y: startY,
+            x: endX,
+            y: endY,
+            width: minDim,
+          })
           continue
         }
 
