@@ -272,3 +272,58 @@ export const isCutoutFullyInternal = ({
         .length === 0,
   )
 }
+
+/**
+ * Use before Edge.Cuts emission to find cutouts whose areas overlap, such as
+ * the routing slots of a tab-routed panel, which meet at every board corner.
+ * Each returned group has two or more cutouts that must be emitted as their
+ * union: separate loops would intersect, and even-odd viewers would show the
+ * overlap as uncut material. Cutouts that overlap nothing are not returned.
+ */
+export const getOverlappingCutoutGroups = (
+  cutouts: PcbCutout[],
+): PcbCutout[][] => {
+  const outlines = cutouts.map(getSolidCutoutOutlinePolygon)
+  const parent = cutouts.map((_, index) => index)
+  const find = (index: number): number => {
+    while (parent[index] !== index) {
+      parent[index] = parent[parent[index]!]!
+      index = parent[index]!
+    }
+    return index
+  }
+
+  for (let a = 0; a < cutouts.length; a++) {
+    const outlineA = outlines[a]
+    if (!outlineA) continue
+    for (let b = a + 1; b < cutouts.length; b++) {
+      const outlineB = outlines[b]
+      if (!outlineB) continue
+      if (polygonClipping.intersection(outlineA, outlineB).length > 0) {
+        parent[find(b)] = find(a)
+      }
+    }
+  }
+
+  const groups = new Map<number, PcbCutout[]>()
+  cutouts.forEach((cutout, index) => {
+    if (!outlines[index]) return
+    const root = find(index)
+    groups.set(root, [...(groups.get(root) ?? []), cutout])
+  })
+  return [...groups.values()].filter((group) => group.length > 1)
+}
+
+/**
+ * Use for a group from getOverlappingCutoutGroups to get the merged outline
+ * that replaces the group's individual cutout loops on Edge.Cuts.
+ */
+export const getMergedCutoutOutline = (cutouts: PcbCutout[]): MultiPolygon =>
+  polygonClipping.union(
+    ...(cutouts
+      .map(getSolidCutoutOutlinePolygon)
+      .filter((polygon): polygon is Polygon => polygon !== null) as [
+      Polygon,
+      ...Polygon[],
+    ]),
+  )
