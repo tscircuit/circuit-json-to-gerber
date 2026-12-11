@@ -303,3 +303,50 @@ const emitPolygon = ({
   }
   builder.add("plot_operation", { x: ordered[0].x, y: mfy(ordered[0].y) })
 }
+
+/**
+ * Emits the union of overlapping cutouts (see getOverlappingCutoutGroups) as
+ * closed Edge.Cuts paths: one loop per outer ring and per inner ring, with no
+ * loop crossing another. Outer rings follow the same winding as a single
+ * cutout (CW when drawCw), inner rings the opposite one.
+ */
+export const emitMergedCutoutsEdgeCuts = ({
+  mergedOutline,
+  builder,
+  mfy,
+  drawCw,
+}: {
+  mergedOutline: Array<Array<Array<[number, number]>>>
+  builder: GerberBuilder
+  mfy: (y: number) => number
+  drawCw: boolean
+}) => {
+  const isYFlipped = mfy(1) < 0
+
+  const emitRing = (ring: Array<[number, number]>, clockwise: boolean) => {
+    // polygon-clipping repeats the first point at the end of each ring
+    const points = ring.slice(0, -1)
+    if (points.length < 3) return
+    const signedArea = points.reduce((area, [x1, y1], index) => {
+      const [x2, y2] = points[(index + 1) % points.length]!
+      return area + x1 * y2 - x2 * y1
+    }, 0)
+    const isRingClockwise = signedArea < 0
+    // Mirroring the y axis reverses the winding seen in the output.
+    const wantClockwise = isYFlipped ? !clockwise : clockwise
+    const ordered =
+      isRingClockwise === wantClockwise ? points : [...points].reverse()
+
+    builder.add("move_operation", { x: ordered[0]![0], y: mfy(ordered[0]![1]) })
+    for (const [x, y] of ordered.slice(1)) {
+      builder.add("plot_operation", { x, y: mfy(y) })
+    }
+    builder.add("plot_operation", { x: ordered[0]![0], y: mfy(ordered[0]![1]) })
+  }
+
+  for (const [outerRing, ...innerRings] of mergedOutline) {
+    if (!outerRing) continue
+    emitRing(outerRing, drawCw)
+    for (const innerRing of innerRings) emitRing(innerRing, !drawCw)
+  }
+}

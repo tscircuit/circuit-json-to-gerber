@@ -74,10 +74,15 @@ import polygonClipping, {
 import {
   doesSolidCutoutOverlapBoardEdge,
   getBoardOutlinePolygons,
+  getMergedCutoutOutline,
+  getOverlappingCutoutGroups,
   isCutoutFullyInternal,
   getSolidCutoutOutlinePolygon,
 } from "../utils/boardCutoutGeometry"
-import { emitCutoutEdgeCuts } from "../utils/emitCutoutEdgeCuts"
+import {
+  emitCutoutEdgeCuts,
+  emitMergedCutoutsEdgeCuts,
+} from "../utils/emitCutoutEdgeCuts"
 import {
   getRotatedRectPoints,
   isGeometryChangingRectRotation,
@@ -307,6 +312,25 @@ export const convertCircuitJsonToGerberCommands = (
     )
     .map(getSolidCutoutOutlinePolygon)
     .filter((polygon): polygon is Polygon => polygon !== null)
+
+  // Cutouts that stay standalone Edge.Cuts loops but overlap each other (e.g.
+  // panel routing slots meeting at a board corner) are emitted once, as the
+  // union of the group, so no two Edge.Cuts loops intersect.
+  const standaloneCutouts = circuitJson
+    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
+    .filter(
+      (cutout) =>
+        !(
+          hasBoard &&
+          !hasPanel &&
+          doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons })
+        ),
+    )
+  const overlappingCutoutGroupByCutout = new Map<PcbCutout, PcbCutout[]>()
+  for (const group of getOverlappingCutoutGroups(standaloneCutouts)) {
+    for (const cutout of group)
+      overlappingCutoutGroupByCutout.set(cutout, group)
+  }
 
   const renderPillFlash = ({
     glayer,
@@ -1918,6 +1942,26 @@ export const convertCircuitJsonToGerberCommands = (
           const cutout_builder = gerberBuilder().add("select_aperture", {
             aperture_number: 10,
           })
+          const overlappingGroup = overlappingCutoutGroupByCutout.get(
+            element as PcbCutout,
+          )
+          if (overlappingGroup) {
+            // Emit the whole group once, at its first cutout.
+            if (overlappingGroup[0] !== element) continue
+            emitMergedCutoutsEdgeCuts({
+              mergedOutline: getMergedCutoutOutline(overlappingGroup),
+              builder: cutout_builder,
+              mfy,
+              drawCw:
+                hasBoard &&
+                !hasPanel &&
+                overlappingGroup.every((cutout) =>
+                  isCutoutFullyInternal({ cutout, boardOutlinePolygons }),
+                ),
+            })
+            ec_layer.push(...cutout_builder.build())
+            continue
+          }
           // Internal cutouts (fully inside the board, not touching the edge)
           // must use CW winding so fill rules treat the loop as a hole.
           const drawCw =
