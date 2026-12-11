@@ -1,5 +1,4 @@
 import type { AnyCircuitElement } from "circuit-json"
-import gerberParser from "gerber-parser"
 import gerberToSvg from "gerber-to-svg"
 
 type Point = { x: number; y: number }
@@ -99,18 +98,17 @@ export const readExcellon = (drill: string) =>
     diameters: number[]
     operations: Array<{ op: string; coord: Point }>
   }>((resolve, reject) => {
-    const parser = gerberParser({ filetype: "drill" })
     const diameters: number[] = []
     const operations: Array<{ op: string; coord: Point }> = []
-    parser.on("data", (command) => {
+    const converter = gerberToSvg(drill, { filetype: "drill" }, (error) =>
+      error ? reject(error) : resolve({ diameters, operations }),
+    )
+    converter.parser.on("data", (command) => {
       if (command.type === "tool") diameters.push(command.tool.params[0])
       if (command.type === "op") {
         operations.push({ op: command.op, coord: command.coord })
       }
     })
-    parser.on("error", reject)
-    parser.on("end", () => resolve({ diameters, operations }))
-    parser.end(drill)
   })
 
 const renderNativeDrill = (drill: string, id: string) =>
