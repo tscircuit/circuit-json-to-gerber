@@ -31,11 +31,6 @@ test("square mounting hole beside a round drill of the same size", async () => {
     ["F_Cu"],
     { gerberLabel: "Edge.Cuts and non-plated drills", panelHeight: 400 },
   )
-  console.log(
-    await Bun.file(
-      `${import.meta.dir}/__snapshots__/square-mounting-hole.snap.svg`,
-    ).text(),
-  )
 
   const hits = drills["drill_npth.drl"].filter(
     (c) => c.command_code === "drill_at",
