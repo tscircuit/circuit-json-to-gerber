@@ -10,6 +10,7 @@ import type {
   PcbViaInput,
   PcbVia,
 } from "circuit-json"
+import { getEdgeCutElement } from "../../rectangular-hole"
 import { pairs } from "../utils/pairs"
 import { gerberBuilder } from "../gerber-builder"
 import type { LayerToGerberCommandsMap } from "./GerberLayerName"
@@ -302,10 +303,11 @@ export const convertCircuitJsonToGerberCommands = (
     return y
   }
   const boardOutlinePolygons = getBoardOutlinePolygons(circuitJson)
+  const edgeCutElements = circuitJson.map(getEdgeCutElement)
 
   // Only cutouts that straddle the board edge are subtracted from the outline.
   // Internal cutouts stay as standalone CW Edge.Cuts loops (see pcb_cutout branch).
-  const solidCutoutPolygons = circuitJson
+  const solidCutoutPolygons = edgeCutElements
     .filter((element): element is PcbCutout => element.type === "pcb_cutout")
     .filter((cutout) =>
       doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
@@ -316,7 +318,7 @@ export const convertCircuitJsonToGerberCommands = (
   // Cutouts that stay standalone Edge.Cuts loops but overlap each other (e.g.
   // panel routing slots meeting at a board corner) are emitted once, as the
   // union of the group, so no two Edge.Cuts loops intersect.
-  const standaloneCutouts = circuitJson
+  const standaloneCutouts = edgeCutElements
     .filter((element): element is PcbCutout => element.type === "pcb_cutout")
     .filter(
       (cutout) =>
@@ -936,7 +938,8 @@ export const convertCircuitJsonToGerberCommands = (
 
   // SECOND PASS: Process all other elements (traces, pads, vias, etc.)
   for (const layer of [...copperLayerRefs, "edgecut"] as const) {
-    for (const element of circuitJson) {
+    const elements = layer === "edgecut" ? edgeCutElements : circuitJson
+    for (const element of elements) {
       if (element.type === "pcb_trace") {
         if (layer === "edgecut") continue
         const route = element.route

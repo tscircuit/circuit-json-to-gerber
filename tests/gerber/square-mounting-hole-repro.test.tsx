@@ -21,9 +21,19 @@ test("square mounting hole beside a round drill of the same size", () => {
   const hits = drills["drill_npth.drl"].filter(
     (c) => c.command_code === "drill_at",
   )
-  expect(hits).toEqual([
-    { command_code: "drill_at", x: -3, y: 0 },
-    { command_code: "drill_at", x: 3, y: 0 },
+  expect(hits).toEqual([{ command_code: "drill_at", x: 3, y: 0 }])
+
+  const square = edges.filter(
+    (c) =>
+      (c.command_code === "D02" || c.command_code === "D01") &&
+      c.x > -6 &&
+      c.x < 0,
+  )
+  expect(square).toEqual([
+    { command_code: "D02", x: -4, y: 1 },
+    { command_code: "D01", x: -2, y: 1 },
+    { command_code: "D01", x: -2, y: -1 },
+    { command_code: "D01", x: -4, y: -1 },
+    { command_code: "D01", x: -4, y: 1 },
   ])
-  expect(edges.filter((c) => c.command_code === "D02")).toHaveLength(1)
 })
