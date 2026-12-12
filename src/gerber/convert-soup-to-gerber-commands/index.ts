@@ -487,19 +487,17 @@ export const convertCircuitJsonToGerberCommands = (
       aperture_number: findApertureNumber(glayer, apertureConfig),
     })
 
-    let initialX = element.anchor_position.x
-    let initialY = element.anchor_position.y
     const fontSize = element.font_size * CAP_HEIGHT_SCALE
     const letterSpacing = element.font_size * letterSpacingRatio
-    const textWidth =
-      element.text
+    const getLineWidth = (line: string) =>
+      line
         .split("")
         .reduce(
           (width: number, char: string) =>
             width + getAlphabetCharacterAdvance(char, element.font_size),
           0,
         ) +
-      Math.max(0, element.text.length - 1) * letterSpacing
+      Math.max(0, line.length - 1) * letterSpacing
 
     const textHeight = fontSize
 
@@ -531,41 +529,66 @@ export const convertCircuitJsonToGerberCommands = (
       })() ||
       "center"
 
-    switch (anchorAlignment) {
-      case "top_left":
-        break
-      case "top_center":
-        initialX -= textWidth / 2
-        break
-      case "top_right":
-        initialX -= textWidth
-        break
-      case "center_right":
-        initialY -= textHeight / 2
-        break
-      case "center_left":
-        initialX -= textWidth
-        initialY -= textHeight / 2
-        break
-      case "bottom_left":
-        initialY -= textHeight
-        break
-      case "bottom_center":
-        initialX -= textWidth / 2
-        initialY -= textHeight
-        break
-      case "bottom_right":
-        initialX -= textWidth
-        initialY -= textHeight
-        break
-      default:
-        initialX -= textWidth / 2
-        initialY -= textHeight / 2
-        break
+    /** Lower-left corner of one line of text placed against the anchor. */
+    const getLineOrigin = (lineWidth: number) => {
+      let x = element.anchor_position.x
+      let y = element.anchor_position.y
+      switch (anchorAlignment) {
+        case "top_left":
+          break
+        case "top_center":
+          x -= lineWidth / 2
+          break
+        case "top_right":
+          x -= lineWidth
+          break
+        case "center_right":
+          y -= textHeight / 2
+          break
+        case "center_left":
+          x -= lineWidth
+          y -= textHeight / 2
+          break
+        case "bottom_left":
+          y -= textHeight
+          break
+        case "bottom_center":
+          x -= lineWidth / 2
+          y -= textHeight
+          break
+        case "bottom_right":
+          x -= lineWidth
+          y -= textHeight
+          break
+        default:
+          x -= lineWidth / 2
+          y -= textHeight / 2
+          break
+      }
+      return { x, y }
     }
 
+    // "\n" starts a new line. Lines stack downward from the first one at a
+    // pitch of one font size, and each line is aligned to the anchor by its
+    // own width (the same layout circuit-to-svg uses for the PCB view).
+    const lines: string[] = element.text.split("\n")
+    const linePitch = element.font_size
+    const lineOrigins = lines.map((line, lineIndex) => {
+      const width = getLineWidth(line)
+      const origin = getLineOrigin(width)
+      return { x: origin.x, y: origin.y - lineIndex * linePitch, width }
+    })
+    const textWidth = lineOrigins[0].width
+    const initialX = lineOrigins[0].x
+    const initialY = lineOrigins[0].y
+    const blockMinX = Math.min(...lineOrigins.map((line) => line.x))
+    const blockMaxX = Math.max(
+      ...lineOrigins.map((line) => line.x + line.width),
+    )
+    const blockMinY = lineOrigins[lineOrigins.length - 1].y
+
     let anchoredX = initialX
-    const anchoredY = initialY
+    let anchoredY = initialY
 
     let rotation = element.ccw_rotation || 0
     const cx = anchoredX + textWidth / 2
@@ -606,17 +629,17 @@ export const convertCircuitJsonToGerberCommands = (
       }
 
       const paddedRect = [
-        { x: initialX - padding.left, y: initialY - padding.top },
+        { x: blockMinX - padding.left, y: blockMinY - padding.top },
         {
-          x: initialX + textWidth + padding.right,
-          y: initialY - padding.top,
+          x: blockMaxX + padding.right,
+          y: blockMinY - padding.top,
         },
         {
-          x: initialX + textWidth + padding.right,
+          x: blockMaxX + padding.right,
           y: initialY + textHeight + padding.bottom,
         },
         {
-          x: initialX - padding.left,
+          x: blockMinX - padding.left,
           y: initialY + textHeight + padding.bottom,
         },
       ].map(applyTransform)
@@ -656,29 +679,34 @@ export const convertCircuitJsonToGerberCommands = (
       )
     }
 
-    for (const char of element.text) {
-      if (char === " ") {
+    for (const [lineIndex, line] of lines.entries()) {
+      anchoredX = lineOrigins[lineIndex].x
+      anchoredY = lineOrigins[lineIndex].y
+
+      for (const char of line) {
+        if (char === " ") {
+          anchoredX +=
+            getAlphabetCharacterAdvance(char, element.font_size) + letterSpacing
+          continue
+        }
+
+        const letterPaths = lineAlphabet[char] || []
+        for (const path of letterPaths) {
+          const x1 = anchoredX + path.x1 * fontSize
+          const y1 = anchoredY + path.y1 * fontSize
+          const x2 = anchoredX + path.x2 * fontSize
+          const y2 = anchoredY + path.y2 * fontSize
+
+          const p1 = applyTransform({ x: x1, y: y1 })
+          const p2 = applyTransform({ x: x2, y: y2 })
+
+          gerber.add("move_operation", { x: p1.x, y: mfy(p1.y) })
+          gerber.add("plot_operation", { x: p2.x, y: mfy(p2.y) })
+        }
+
         anchoredX +=
           getAlphabetCharacterAdvance(char, element.font_size) + letterSpacing
-        continue
       }
-
-      const letterPaths = lineAlphabet[char] || []
-      for (const path of letterPaths) {
-        const x1 = anchoredX + path.x1 * fontSize
-        const y1 = anchoredY + path.y1 * fontSize
-        const x2 = anchoredX + path.x2 * fontSize
-        const y2 = anchoredY + path.y2 * fontSize
-
-        const p1 = applyTransform({ x: x1, y: y1 })
-        const p2 = applyTransform({ x: x2, y: y2 })
-
-        gerber.add("move_operation", { x: p1.x, y: mfy(p1.y) })
-        gerber.add("plot_operation", { x: p2.x, y: mfy(p2.y) })
-      }
-
-      anchoredX +=
-        getAlphabetCharacterAdvance(char, element.font_size) + letterSpacing
     }
 
     glayer.push(...gerber.build())
