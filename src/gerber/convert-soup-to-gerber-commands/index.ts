@@ -1502,6 +1502,7 @@ export const convertCircuitJsonToGerberCommands = (
                 y: element.y,
                 width: element.width,
                 height: element.height,
+                rotationDegrees: getSolderPasteRotation(element, circuitJson),
               }),
             })
             continue
@@ -1554,7 +1555,8 @@ export const convertCircuitJsonToGerberCommands = (
           )
           // Pill apertures already contain the complete, optionally reflected
           // geometry. Applying LR as well would rotate them a second time.
-          const loadRotation = isPill ? 0 : rotation
+          const loadRotation =
+            isPill || !rotation ? 0 : opts.flip_y_axis ? -rotation : rotation
 
           const aperture_number = findApertureNumber(glayer, apertureConfig)
 
