@@ -25,6 +25,33 @@ export const renderStiffenerLayers = (
   )
 
   for (const stiffener of stiffeners) {
+    if (
+      stiffener.shape === "rect" &&
+      (stiffener.width <= 0 || stiffener.height <= 0)
+    ) {
+      continue
+    }
+
+    const localPoints =
+      stiffener.shape === "rect"
+        ? getRotatedRectPoints({
+            center: stiffener.center,
+            width: stiffener.width,
+            height: stiffener.height,
+            ccwRotationDegrees: stiffener.rotation ?? 0,
+          })
+        : (stiffener.outline ?? [])
+    const boardCenter = boardCenters.get(stiffener.pcb_board_id) ?? {
+      x: 0,
+      y: 0,
+    }
+    const points = localPoints.map((point) => ({
+      x: point.x + boardCenter.x,
+      y: point.y + boardCenter.y,
+    }))
+    const first = points[0]
+    if (!first || points.length < 3) continue
+
     const prefix = stiffener.layer === "top" ? "F" : "B"
     const layerName: GerberLayerName = `${prefix}_Stiffener_${stiffener.material}`
     layers[layerName] ??= [
@@ -44,26 +71,6 @@ export const renderStiffenerLayers = (
         .add("select_aperture", { aperture_number: 10 })
         .build(),
     ]
-
-    const localPoints =
-      stiffener.shape === "rect"
-        ? getRotatedRectPoints({
-            center: stiffener.center,
-            width: stiffener.width,
-            height: stiffener.height,
-            ccwRotationDegrees: stiffener.rotation ?? 0,
-          })
-        : stiffener.outline
-    const boardCenter = boardCenters.get(stiffener.pcb_board_id) ?? {
-      x: 0,
-      y: 0,
-    }
-    const points = localPoints.map((point) => ({
-      x: point.x + boardCenter.x,
-      y: point.y + boardCenter.y,
-    }))
-    const first = points[0]
-    if (!first || points.length < 3) continue
 
     const mfy = (y: number) => (flip_y_axis ? -y : y)
     const builder = gerberBuilder().add("comment", {
