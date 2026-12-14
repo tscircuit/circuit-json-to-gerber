@@ -73,15 +73,15 @@ test("oval plated holes export as elliptical Gerber regions", async () => {
   const maskRegionStart = gerberLayers.F_Mask.find(
     (command) => command.command_code === "D02",
   )
+  const pasteRegionStart = gerberLayers.F_Paste.find(
+    (command) => command.command_code === "D02",
+  )
   expect(copperRegionStart?.x).toBeCloseTo(0)
   expect(copperRegionStart?.y).toBeCloseTo(1)
   expect(maskRegionStart?.x).toBeCloseTo(0)
   expect(maskRegionStart?.y).toBeCloseTo(1.2)
-  expect(gerberLayers.F_Paste).toContainEqual({
-    command_code: "D02",
-    x: 0.8,
-    y: 0,
-  })
+  expect(pasteRegionStart?.x).toBeCloseTo(0)
+  expect(pasteRegionStart?.y).toBeCloseTo(0.8)
   expect(platedDrill).toContainEqual(
     expect.objectContaining({ command_code: "G85", width: 0.5 }),
   )
