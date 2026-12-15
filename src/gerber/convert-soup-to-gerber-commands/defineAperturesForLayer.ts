@@ -23,6 +23,10 @@ import { gerberBuilder } from "../gerber-builder"
 import type { GerberLayerName } from "./GerberLayerName"
 import { getAllTraceWidths } from "./getAllTraceWidths"
 import type { AnyCircuitElement } from "circuit-json"
+import {
+  getRectangularHoleDimensions,
+  isRectangularHole,
+} from "../../rectangular-hole"
 import { isGeometryChangingRectRotation } from "./getRotatedRectPoints"
 
 export type CopperApertureFunction =
@@ -857,6 +861,31 @@ function getAllApertureTemplateConfigsForLayer({
           ? (elm.soldermask_margin ?? 0)
           : 0
         addConfigIfNew(getApertureConfigFromPillPcbHole(elm, soldermaskMargin))
+      } else if (isRectangularHole(elm)) {
+        const soldermaskMargin = isSoldermaskLayer
+          ? (elm.soldermask_margin ?? 0)
+          : 0
+        const { width, height, ccwRotation } = getRectangularHoleDimensions(elm)
+        const openingWidth = width + soldermaskMargin * 2
+        const openingHeight = height + soldermaskMargin * 2
+        if (openingWidth <= 0 || openingHeight <= 0) {
+          continue
+        }
+        if (
+          isGeometryChangingRectRotation({
+            width: openingWidth,
+            height: openingHeight,
+            ccwRotationDegrees: ccwRotation,
+          })
+        ) {
+          addConfigIfNew(REGION_APERTURE_CONFIG)
+        } else {
+          addConfigIfNew({
+            standard_template_code: "R",
+            x_size: openingWidth,
+            y_size: openingHeight,
+          })
+        }
       } else
         console.warn("NOT IMPLEMENTED: drawing gerber for non circle holes")
     } else if (elm.type === "pcb_via") {

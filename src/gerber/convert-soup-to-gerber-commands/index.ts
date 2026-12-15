@@ -10,7 +10,11 @@ import type {
   PcbViaInput,
   PcbVia,
 } from "circuit-json"
-import { getEdgeCutElement } from "../../rectangular-hole"
+import {
+  getEdgeCutElement,
+  getRectangularHoleDimensions,
+  isRectangularHole,
+} from "../../rectangular-hole"
 import { pairs } from "../utils/pairs"
 import { gerberBuilder } from "../gerber-builder"
 import type { LayerToGerberCommandsMap } from "./GerberLayerName"
@@ -1795,6 +1799,48 @@ export const convertCircuitJsonToGerberCommands = (
               })
               continue
             }
+            if (isRectangularHole(element)) {
+              const soldermaskMargin = element.soldermask_margin ?? 0
+              const { width, height, ccwRotation } =
+                getRectangularHoleDimensions(element)
+              const openingWidth = width + soldermaskMargin * 2
+              const openingHeight = height + soldermaskMargin * 2
+              if (openingWidth <= 0 || openingHeight <= 0) {
+                continue
+              }
+              if (
+                isGeometryChangingRectRotation({
+                  width: openingWidth,
+                  height: openingHeight,
+                  ccwRotationDegrees: ccwRotation,
+                })
+              ) {
+                addClosedRegionFromPoints({
+                  target: glayer,
+                  apertureSource: glayer,
+                  points: getRotatedRectPoints({
+                    center: { x: element.x, y: element.y },
+                    width: openingWidth,
+                    height: openingHeight,
+                    ccwRotationDegrees: ccwRotation,
+                  }),
+                })
+                continue
+              }
+              glayer.push(
+                ...gerberBuilder()
+                  .add("select_aperture", {
+                    aperture_number: findApertureNumber(glayer, {
+                      standard_template_code: "R",
+                      x_size: openingWidth,
+                      y_size: openingHeight,
+                    }),
+                  })
+                  .add("flash_operation", { x: element.x, y: mfy(element.y) })
+                  .build(),
+              )
+              continue
+            }
             if (element.hole_shape !== "circle") {
               console.warn(
                 "NOT IMPLEMENTED: drawing gerber for non-round holes",
@@ -2026,6 +2072,55 @@ export const convertCircuitJsonToGerberCommands = (
           rotationDegrees:
             element.hole_shape === "rotated_pill" ? element.ccw_rotation : 0,
         })
+        copperGlayer.push(
+          ...gerberBuilder()
+            .add("set_layer_polarity", { polarity: "D" })
+            .build(),
+        )
+        continue
+      }
+
+      if (isRectangularHole(element)) {
+        const { width, height, ccwRotation } =
+          getRectangularHoleDimensions(element)
+        if (width <= 0 || height <= 0) continue
+        copperGlayer.push(
+          ...gerberBuilder()
+            .add("set_layer_polarity", { polarity: "C" })
+            .build(),
+        )
+        if (
+          isGeometryChangingRectRotation({
+            width,
+            height,
+            ccwRotationDegrees: ccwRotation,
+          })
+        ) {
+          addClosedRegionFromPoints({
+            target: copperGlayer,
+            apertureSource: copperGlayer,
+            apertureFunction: "Conductor",
+            points: getRotatedRectPoints({
+              center: { x: element.x, y: element.y },
+              width,
+              height,
+              ccwRotationDegrees: ccwRotation,
+            }),
+          })
+        } else {
+          copperGlayer.push(
+            ...gerberBuilder()
+              .add("select_aperture", {
+                aperture_number: findApertureNumber(copperGlayer, {
+                  standard_template_code: "R",
+                  x_size: width,
+                  y_size: height,
+                }),
+              })
+              .add("flash_operation", { x: element.x, y: mfy(element.y) })
+              .build(),
+          )
+        }
         copperGlayer.push(
           ...gerberBuilder()
             .add("set_layer_polarity", { polarity: "D" })
