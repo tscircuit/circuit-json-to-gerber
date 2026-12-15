@@ -573,7 +573,7 @@ export const convertCircuitJsonToGerberCommands = (
 
     let rotation = element.ccw_rotation || 0
     // Mirroring and rotation leave the anchor where it is
-    const { x: cx, y: cy } = element.anchor_position
+    const anchor = element.anchor_position
     const transforms: Matrix[] = []
 
     const shouldMirror =
@@ -583,16 +583,20 @@ export const convertCircuitJsonToGerberCommands = (
 
     if (shouldMirror) {
       transforms.push(
-        translate(cx, cy),
+        translate(anchor.x, anchor.y),
         { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 },
-        translate(-cx, -cy),
+        translate(-anchor.x, -anchor.y),
       )
       rotation = -rotation
     }
 
     if (rotation) {
       const rad = (rotation * Math.PI) / 180
-      transforms.push(translate(cx, cy), rotate(rad), translate(-cx, -cy))
+      transforms.push(
+        translate(anchor.x, anchor.y),
+        rotate(rad),
+        translate(-anchor.x, -anchor.y),
+      )
     }
 
     const transformMatrix =
