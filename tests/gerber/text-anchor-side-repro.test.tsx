@@ -104,24 +104,8 @@ const expectedSides = {
   },
 }
 
-/**
- * BUG: where the Gerber files have them. Should be `expectedSides`. Both layers
- * are the same, as bottom text is mirrored in place, not about its anchor.
- */
-const actualSides = {
-  top_left: ["above right", "right"],
-  top_center: ["above", "centered"],
-  top_right: ["above left", "left"],
-  center_left: ["left", "left"],
-  center: ["centered", "centered"],
-  center_right: ["right", "right"],
-  bottom_left: ["below right", "right"],
-  bottom_center: ["below", "centered"],
-  bottom_right: ["below left", "left"],
-}
-
 for (const layer of ["top", "bottom"] as const) {
-  test(`repro: text on the ${layer} layer is on the wrong side of its anchor`, async () => {
+  test(`text on the ${layer} layer is on the named side of its anchor`, async () => {
     const circuitJson = getLabelCircuitJson(layer)
 
     await expect(
@@ -160,8 +144,7 @@ for (const layer of ["top", "bottom"] as const) {
             ),
         ]),
       )
-      expect(sides).toEqual(actualSides)
-      expect(sides).not.toEqual(expectedSides[layer])
+      expect(sides).toEqual(expectedSides[layer])
     }
   })
 }
