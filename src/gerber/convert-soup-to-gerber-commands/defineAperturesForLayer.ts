@@ -454,6 +454,12 @@ export const getApertureConfigFromPcbSolderPaste = (
   rotationDegrees = "ccw_rotation" in elm ? elm.ccw_rotation : 0,
   flipYAxis = false,
 ): ApertureTemplateConfig => {
+  const roundedConfig = getRoundedSolderPasteApertureConfig({
+    paste: elm,
+    rotationDegrees,
+    flipYAxis,
+  })
+  if (roundedConfig) return roundedConfig
   if (elm.shape === "rect") {
     return {
       standard_template_code: "R",
