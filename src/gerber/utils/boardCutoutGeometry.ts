@@ -1,6 +1,7 @@
 import type {
   AnyCircuitElement,
   PcbBoard,
+  PcbPanel,
   PcbCutout,
   PcbCutoutCircle,
   PcbCutoutPolygon,
@@ -25,10 +26,10 @@ const roundedRectCornerArcSegmentCount = 8
 const circleCutoutPolygonSegmentCount = 64
 
 /**
- * Use for one `pcb_board` element when polygon-clipping needs that board's outline.
+ * Get the outline for an individual board or a complete panel.
  */
-export const getBoardOutlinePolygon = (board: PcbBoard): Polygon => {
-  if (board.outline && board.outline.length > 2) {
+export const getBoardOutlinePolygon = (board: PcbBoard | PcbPanel): Polygon => {
+  if ("outline" in board && board.outline && board.outline.length > 2) {
     return [board.outline.map((point) => [point.x, point.y])]
   }
 
