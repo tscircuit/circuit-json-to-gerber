@@ -10,6 +10,6 @@ export const set_unit = defineGerberCommand({
     })
     .describe("Mode: Sets the unit to mm or inch. 4.2.1"),
   stringify({ unit }) {
-    return `%MO${unit}*%`
+    return `%MO${unit.toUpperCase()}*%`
   },
 })
