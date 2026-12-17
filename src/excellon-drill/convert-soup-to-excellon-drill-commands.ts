@@ -181,7 +181,14 @@ const getViaDrillLocationKey = (via: {
   x: number
   y: number
   hole_diameter: number
-}) => JSON.stringify([via.x, via.y, via.hole_diameter])
+}) =>
+  // Match drill_at and define_tool precision, including roundoff around zero.
+  // Only the lookup key is rounded, not the original drill commands.
+  JSON.stringify([
+    Number(via.x.toFixed(4)),
+    Number(via.y.toFixed(4)),
+    Number(via.hole_diameter.toFixed(6)),
+  ])
 
 const getTraceRouteViaElements = (
   circuitJson: Array<AnyCircuitElement>,
