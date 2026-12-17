@@ -1,3 +1,4 @@
+import { getPasteRegionsWithHoles } from "./getPasteRegionsWithHoles"
 import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
@@ -942,6 +943,32 @@ export const convertCircuitJsonToGerberCommands = (
     }
   }
 
+  // Clear polarity affects everything already drawn on the layer. Finish
+  // polygon holes before flashing any independent solid paste apertures.
+  for (const layer of outerLayerRefs) {
+    const glayer = glayers[getGerberLayerName(layer, "paste")]
+    for (const [outline, ...holes] of getPasteRegionsWithHoles(
+      circuitJson,
+      layer,
+    )) {
+      addClosedRegionFromPoints({
+        target: glayer,
+        apertureSource: glayer,
+        points: outline,
+      })
+      if (!holes.length) continue
+      glayer.push({ command_code: "LP", polarity: "C" })
+      for (const hole of holes) {
+        addClosedRegionFromPoints({
+          target: glayer,
+          apertureSource: glayer,
+          points: hole,
+        })
+      }
+      glayer.push({ command_code: "LP", polarity: "D" })
+    }
+  }
+
   // SECOND PASS: Process all other elements (traces, pads, vias, etc.)
   for (const layer of [...copperLayerRefs, "edgecut"] as const) {
     const elements = layer === "edgecut" ? edgeCutElements : circuitJson
@@ -1468,6 +1495,7 @@ export const convertCircuitJsonToGerberCommands = (
       } else if (element.type === "pcb_solder_paste") {
         if (element.layer === layer && isOuterLayerRef(layer)) {
           if (element.shape === "polygon") {
+            if (element.holes?.length) continue // Already plotted before solid paste.
             const glayer = glayers[getGerberLayerName(layer, "paste")]
             // Contour points are world PCB mm (+X right, +Y up). The shared
             // region emitter applies the optional Gerber Y reflection.
@@ -1476,26 +1504,6 @@ export const convertCircuitJsonToGerberCommands = (
               apertureSource: glayer,
               points: element.points,
             })
-            if (element.holes?.length) {
-              // Match copper-pour cutouts: clear each opening, then restore dark.
-              glayer.push(
-                ...gerberBuilder()
-                  .add("set_layer_polarity", { polarity: "C" })
-                  .build(),
-              )
-              for (const hole of element.holes) {
-                addClosedRegionFromPoints({
-                  target: glayer,
-                  apertureSource: glayer,
-                  points: hole,
-                })
-              }
-              glayer.push(
-                ...gerberBuilder()
-                  .add("set_layer_polarity", { polarity: "D" })
-                  .build(),
-              )
-            }
             continue
           }
           if (element.shape === "oval") {
