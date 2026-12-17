@@ -1729,25 +1729,26 @@ export const convertCircuitJsonToGerberCommands = (
                 typeof element.rect_ccw_rotation === "number"
                   ? element.rect_ccw_rotation
                   : undefined
-              const renderAsRotatedRectRegion =
+              // The slot and pad can have different rotations. Use the pad's
+              // aperture dimensions in its own frame, including any mask margin.
+              if (
                 "standard_template_code" in apertureConfig &&
                 apertureConfig.standard_template_code === "R" &&
                 rectRotation !== undefined &&
                 isGeometryChangingRectRotation({
-                  width: aperturePadW,
-                  height: aperturePadH,
+                  width: apertureConfig.x_size,
+                  height: apertureConfig.y_size,
                   ccwRotationDegrees: rectRotation,
                 })
-
-              if (renderAsRotatedRectRegion) {
+              ) {
                 addClosedRegionFromPoints({
                   target: glayer,
                   apertureSource: glayer,
                   apertureFunction: "ComponentPad",
                   points: getRotatedRectPoints({
                     center: { x: element.x, y: element.y },
-                    width: aperturePadW,
-                    height: aperturePadH,
+                    width: apertureConfig.x_size,
+                    height: apertureConfig.y_size,
                     ccwRotationDegrees: rectRotation,
                   }),
                 })
