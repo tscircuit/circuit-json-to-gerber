@@ -67,17 +67,15 @@ import {
   getSilkscreenShapeStroke,
   isSilkscreenShape,
 } from "./getSilkscreenShapeStroke"
-import polygonClipping, {
-  type MultiPolygon,
-  type Polygon,
-  type Ring,
-} from "polygon-clipping"
+import type { Polygon, Ring } from "polygon-clipping"
 import {
   doesSolidCutoutOverlapBoardEdge,
+  getBoardOutlinePolygon,
   getBoardOutlinePolygons,
   getMergedCutoutOutline,
   getOverlappingCutoutGroups,
   isCutoutFullyInternal,
+  subtractCutoutOutlinePolygonsFromBoardOutline,
   getSolidCutoutOutlinePolygon,
 } from "../utils/boardCutoutGeometry"
 import {
@@ -302,18 +300,20 @@ export const convertCircuitJsonToGerberCommands = (
     }
     return y
   }
-  const boardOutlinePolygons = getBoardOutlinePolygons(circuitJson)
+  // A slot crossing the edge of a child board can still be internal to the panel.
+  const boardOutlinePolygons = hasPanel
+    ? circuitJson
+        .filter((e) => e.type === "pcb_panel")
+        .map(getBoardOutlinePolygon)
+    : getBoardOutlinePolygons(circuitJson)
   const edgeCutElements = circuitJson.map(getEdgeCutElement)
-
-  // Only cutouts that straddle the board edge are subtracted from the outline.
-  // Internal cutouts stay as standalone CW Edge.Cuts loops (see pcb_cutout branch).
-  const solidCutoutPolygons = edgeCutElements
-    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
-    .filter((cutout) =>
-      doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
-    )
-    .map(getSolidCutoutOutlinePolygon)
-    .filter((polygon): polygon is Polygon => polygon !== null)
+  const perimeterCutouts = new Set(
+    edgeCutElements
+      .filter((element): element is PcbCutout => element.type === "pcb_cutout")
+      .filter((cutout) =>
+        doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
+      ),
+  )
 
   // Cutouts that stay standalone Edge.Cuts loops but overlap each other (e.g.
   // panel routing slots meeting at a board corner) are emitted once, as the
@@ -333,6 +333,21 @@ export const convertCircuitJsonToGerberCommands = (
     for (const cutout of group)
       overlappingCutoutGroupByCutout.set(cutout, group)
   }
+
+  // If one panel slot opens onto the rail, route the entire connected
+  // opening with the perimeter instead of drawing another loop across it.
+  if (hasPanel) {
+    for (const cutout of [...perimeterCutouts]) {
+      const group = overlappingCutoutGroupByCutout.get(cutout)
+      if (group) {
+        for (const member of group) perimeterCutouts.add(member)
+      }
+    }
+  }
+  const solidCutoutPolygons = Array.from(
+    perimeterCutouts,
+    getSolidCutoutOutlinePolygon,
+  ).filter((polygon): polygon is Polygon => polygon !== null)
 
   const renderPillFlash = ({
     glayer,
@@ -1851,102 +1866,26 @@ export const convertCircuitJsonToGerberCommands = (
             )
           }
         }
-      } else if (element.type === "pcb_board" && layer === "edgecut") {
-        // Skip boards when a panel exists
-        if (hasPanel) continue
+      } else if (
+        layer === "edgecut" &&
+        (element.type === "pcb_board" || element.type === "pcb_panel")
+      ) {
+        if (element.type === "pcb_board" && hasPanel) continue
 
-        const glayer = glayers.Edge_Cuts
-        const { width, height, center, outline } = element
         const gerberBuild = gerberBuilder().add("select_aperture", {
           aperture_number: 10,
         })
-
-        if (outline && outline.length > 2) {
-          const boardPolygon: Polygon = [
-            outline.map((point) => [point.x, point.y]),
-          ]
-          let boardGeometry: MultiPolygon = [boardPolygon]
-          if (solidCutoutPolygons.length > 0) {
-            boardGeometry = polygonClipping.difference(
-              boardPolygon,
-              ...solidCutoutPolygons,
-            )
-          }
-
-          for (const polygon of boardGeometry) {
-            for (const ring of polygon) {
-              emitEdgeCutRing(gerberBuild, ring, mfy)
-            }
-          }
-        } else {
-          const boardPolygon: Polygon = [
-            [
-              [center!.x - width! / 2, center!.y - height! / 2],
-              [center!.x + width! / 2, center!.y - height! / 2],
-              [center!.x + width! / 2, center!.y + height! / 2],
-              [center!.x - width! / 2, center!.y + height! / 2],
-            ],
-          ]
-          let boardGeometry: MultiPolygon = [boardPolygon]
-          if (solidCutoutPolygons.length > 0) {
-            boardGeometry = polygonClipping.difference(
-              boardPolygon,
-              ...solidCutoutPolygons,
-            )
-          }
-
-          for (const polygon of boardGeometry) {
-            for (const ring of polygon) {
-              emitEdgeCutRing(gerberBuild, ring, mfy)
-            }
-          }
+        const geometry = subtractCutoutOutlinePolygonsFromBoardOutline({
+          boardOutlinePolygon: getBoardOutlinePolygon(element),
+          mergedCutoutOutlinePolygons: solidCutoutPolygons,
+        })
+        for (const polygon of geometry) {
+          for (const ring of polygon) emitEdgeCutRing(gerberBuild, ring, mfy)
         }
-
-        glayer.push(...gerberBuild.build())
-      } else if (element.type === "pcb_panel" && layer === "edgecut") {
-        const glayer = glayers.Edge_Cuts
-        const panel = element
-        const { width, height, center } = panel
-        const gerberBuild = gerberBuilder()
-          .add("select_aperture", {
-            aperture_number: 10,
-          })
-          .add("move_operation", {
-            x: center!.x - width! / 2,
-            y: mfy(center!.y - height! / 2),
-          })
-          .add("plot_operation", {
-            x: center!.x + width! / 2,
-            y: mfy(center!.y - height! / 2),
-          })
-          .add("plot_operation", {
-            x: center!.x + width! / 2,
-            y: mfy(center!.y + height! / 2),
-          })
-          .add("plot_operation", {
-            x: center!.x - width! / 2,
-            y: mfy(center!.y + height! / 2),
-          })
-          .add("plot_operation", {
-            x: center!.x - width! / 2,
-            y: mfy(center!.y - height! / 2),
-          })
-
-        glayer.push(...gerberBuild.build())
+        glayers.Edge_Cuts.push(...gerberBuild.build())
       } else if (element.type === "pcb_cutout") {
         if (layer === "edgecut") {
-          // Skip cutouts that overlap the board edge — they are already merged
-          // into the board outline polygon above and must not be double-emitted.
-          if (
-            hasBoard &&
-            !hasPanel &&
-            doesSolidCutoutOverlapBoardEdge({
-              cutout: element as PcbCutout,
-              boardOutlinePolygons,
-            })
-          ) {
-            continue
-          }
+          if (perimeterCutouts.has(element)) continue
           const ec_layer = glayers.Edge_Cuts
           const cutout_builder = gerberBuilder().add("select_aperture", {
             aperture_number: 10,
