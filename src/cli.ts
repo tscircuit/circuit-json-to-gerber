@@ -2,10 +2,21 @@
 
 import { program } from "commander"
 import { readFile } from "node:fs/promises"
-import { createWriteStream } from "node:fs"
+import { createWriteStream, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
+import { pipeline } from "node:stream/promises"
 import archiver from "archiver"
 import { convertCircuitJsonToGerberFiles } from "./"
+
+function outputMatchesInput(input: string, output: string): boolean {
+  if (resolve(output) === resolve(input)) return true
+
+  // Different paths can name one file, including through a linked directory.
+  const target = statSync(output, { bigint: true, throwIfNoEntry: false })
+  if (!target) return false
+  const source = statSync(input, { bigint: true })
+  return source.dev === target.dev && source.ino === target.ino
+}
 
 program
   .name("circuit-to-gerber")
@@ -23,7 +34,7 @@ program
           dirname(input),
           `${basename(input).replace(/(?:\.circuit)?\.json$/i, "")}.gerbers.zip`,
         )
-      if (resolve(outputPath) === resolve(input)) {
+      if (outputMatchesInput(input, outputPath)) {
         throw new Error(
           "output path would overwrite the input file. Use --output to specify a different file.",
         )
@@ -38,13 +49,11 @@ program
       const output = createWriteStream(outputPath)
       const archive = archiver("zip", { zlib: { level: 9 } })
 
-      archive.pipe(output)
-
       for (const [filename, content] of Object.entries(gerberFiles)) {
         archive.append(content, { name: filename })
       }
 
-      await archive.finalize()
+      await Promise.all([pipeline(archive, output), archive.finalize()])
 
       console.log(`Created ${outputPath}`)
     } catch (err) {

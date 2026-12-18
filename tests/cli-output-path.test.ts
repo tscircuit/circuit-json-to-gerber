@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import {
+  link,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import JSZip from "jszip"
@@ -99,3 +107,58 @@ for (const outputOption of [
     expect(await readFile(inputPath)).toEqual(source)
   })
 }
+
+for (const alias of ["hard link", "symlink"]) {
+  test(`CLI refuses an output that is a ${alias} to the input`, async () => {
+    const { cwd, inputPath } = await prepareBoard("board.json")
+    const outputPath = join(cwd, "board.zip")
+    await (alias === "hard link" ? link : symlink)(inputPath, outputPath)
+
+    const { exitCode, stdout, stderr } = await runCli(
+      cwd,
+      "board.json",
+      "-o",
+      "board.zip",
+    )
+
+    expect((await readFile(inputPath)).equals(source)).toBe(true)
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain("output path would overwrite the input file")
+    expect(stdout).not.toContain("Created")
+  })
+}
+
+test("CLI reports a destination error without announcing a ZIP", async () => {
+  const { cwd } = await prepareBoard("board.json")
+  const { exitCode, stdout, stderr } = await runCli(
+    cwd,
+    "board.json",
+    "-o",
+    "missing/board.zip",
+  )
+
+  expect(exitCode).toBe(1)
+  expect(stderr).toStartWith("Error: ")
+  expect(stderr).toContain("ENOENT")
+  expect(stderr).toContain("board.zip")
+  expect(stdout).not.toContain("Created")
+})
+
+test("CLI replaces a previous export without changing its source", async () => {
+  const { cwd, inputPath } = await prepareBoard("board.json")
+  const outputPath = join(cwd, "board.zip")
+  await writeFile(outputPath, "old archive")
+  const { exitCode, stderr } = await runCli(
+    cwd,
+    "board.json",
+    "-o",
+    "board.zip",
+  )
+
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+  expect((await readFile(inputPath)).equals(source)).toBe(true)
+  const zip = await JSZip.loadAsync(await readFile(outputPath), {
+    checkCRC32: true,
+  })
+  expect(zip.file("F_Cu.gbr")).not.toBeNull()
+})
