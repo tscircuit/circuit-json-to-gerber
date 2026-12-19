@@ -69,29 +69,38 @@ const getPlatedElementLayerSpan = (
     return undefined
   }
 
-  // Physical layers describe the drilled barrel. Deprecated from/to fields
-  // may describe only a trace transition through part of a through-board via.
-  let layers: LayerRef[] = []
-  if ("layers" in element && Array.isArray(element.layers)) {
-    layers = element.layers as LayerRef[]
+  let fallbackSpan: DrillLayerSpan = {
+    from_layer: "top",
+    to_layer: "bottom",
   }
-  if (layers.length > 0) {
-    const sortedLayers = [...layers].sort(
+
+  // Explicit through_hole or physical layers describe the drilled barrel.
+  // Deprecated from/to fields may describe only a trace transition through
+  // part of a through-board via.
+  if (element.type === "pcb_via" && element.through_hole === true) {
+    fallbackSpan = {
+      from_layer: "top",
+      to_layer: "bottom",
+    }
+  } else if (
+    "layers" in element &&
+    Array.isArray(element.layers) &&
+    element.layers.length > 0
+  ) {
+    const sortedLayers = [...(element.layers as LayerRef[])].sort(
       (a, b) => getLayerNumber(a, layerCount) - getLayerNumber(b, layerCount),
     )
-    return {
+    fallbackSpan = {
       from_layer: sortedLayers[0],
       to_layer: sortedLayers[sortedLayers.length - 1],
     }
-  }
-
-  if (
+  } else if (
     "from_layer" in element &&
     typeof element.from_layer === "string" &&
     "to_layer" in element &&
     typeof element.to_layer === "string"
   ) {
-    return normalizeLayerSpan(
+    fallbackSpan = normalizeLayerSpan(
       {
         from_layer: element.from_layer as LayerRef,
         to_layer: element.to_layer as LayerRef,
@@ -100,10 +109,28 @@ const getPlatedElementLayerSpan = (
     )
   }
 
-  return {
-    from_layer: "top",
-    to_layer: "bottom",
+  if (element.type === "pcb_via") {
+    const topmostDrillLayer =
+      typeof element.topmost_drill_layer === "string"
+        ? element.topmost_drill_layer
+        : undefined
+    const bottommostDrillLayer =
+      typeof element.bottommost_drill_layer === "string"
+        ? element.bottommost_drill_layer
+        : undefined
+
+    if (topmostDrillLayer || bottommostDrillLayer) {
+      return normalizeLayerSpan(
+        {
+          from_layer: topmostDrillLayer ?? fallbackSpan.from_layer,
+          to_layer: bottommostDrillLayer ?? fallbackSpan.to_layer,
+        },
+        layerCount,
+      )
+    }
   }
+
+  return fallbackSpan
 }
 
 const getDefaultPlatedDrillLayerSpan = (): DrillLayerSpan => ({
