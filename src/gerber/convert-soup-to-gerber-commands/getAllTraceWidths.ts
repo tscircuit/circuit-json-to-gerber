@@ -7,19 +7,25 @@ export function getAllTraceWidths(
     (elm): elm is PCBTrace => elm.type === "pcb_trace",
   )
 
-  const widths: Record<LayerRef, Set<number>> = {} as any
+  const widths = new Map<LayerRef, Set<number>>()
+  const addWidth = (layer: LayerRef, width: number) => {
+    if (!Number.isFinite(width) || width <= 0) return
+    let layerWidths = widths.get(layer)
+    if (!layerWidths) {
+      layerWidths = new Set<number>()
+      widths.set(layer, layerWidths)
+    }
+    layerWidths.add(width)
+  }
 
   for (const trace of pcb_traces) {
     for (const segment of trace.route) {
       if (segment.route_type === "wire") {
-        widths[segment.layer] = widths[segment.layer] || new Set<number>()
-        widths[segment.layer].add(segment.width)
+        addWidth(segment.layer, segment.width)
       } else if (segment.route_type === "through_pad") {
         for (const layer of [segment.start_layer, segment.end_layer]) {
           if (typeof layer === "string" && typeof segment.width === "number") {
-            widths[layer as LayerRef] =
-              widths[layer as LayerRef] || new Set<number>()
-            widths[layer as LayerRef].add(segment.width)
+            addWidth(layer as LayerRef, segment.width)
           }
         }
       }
@@ -27,7 +33,7 @@ export function getAllTraceWidths(
   }
 
   return Object.fromEntries(
-    Object.entries(widths).map(([layer, layerWidths]) => [
+    Array.from(widths.entries()).map(([layer, layerWidths]) => [
       layer,
       Array.from(layerWidths),
     ]),

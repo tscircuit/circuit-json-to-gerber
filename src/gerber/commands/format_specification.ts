@@ -20,8 +20,14 @@ export const format_specification = defineGerberCommand({
     y_integer_digits: z.number().int().default(4),
     y_decimal_digits: z.number().int().default(6),
   }),
-  stringify: () => {
-    return "%FSLAX46Y46*%"
+  stringify: (c) => {
+    const zeroOmission = c.zero_omission_mode ?? "L"
+    const notation = c.coordinate_notation ?? "A"
+    const xInt = c.x_integer_digits ?? 4
+    const xDec = c.x_decimal_digits ?? 6
+    const yInt = c.y_integer_digits ?? 4
+    const yDec = c.y_decimal_digits ?? 6
+    return `%FS${zeroOmission}${notation}X${xInt}${xDec}Y${yInt}${yDec}*%`
   },
 })
 

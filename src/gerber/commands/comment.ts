@@ -12,7 +12,8 @@ export const comment = defineGerberCommand({
       "Comment: A human readable comment, does not affect the image. 4.1",
     ),
   stringify: (c) => {
-    return `G04 ${c.comment}*`
+    const sanitized = c.comment.replace(/\r?\n/g, " ").replace(/[*%]/g, "")
+    return `G04 ${sanitized}*`
   },
 })
 

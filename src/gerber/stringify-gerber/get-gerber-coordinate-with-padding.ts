@@ -15,11 +15,17 @@
 export const getGerberCoordinateWithPadding = (
   coordinate_mm: number,
 ): string => {
-  const coordinate_um = coordinate_mm * 1000000 // Convert millimeters to micrometers
-  let coordinate_str = coordinate_um.toFixed(0) // Convert to string without decimal places
+  if (!Number.isFinite(coordinate_mm)) {
+    throw new RangeError(
+      `Gerber coordinate must be finite, got ${coordinate_mm}`,
+    )
+  }
+  const rounded_um = Math.round(coordinate_mm * 1000000)
+  const isNegative = rounded_um < 0
+  let coordinate_str = isNegative ? `${rounded_um}` : `${Math.abs(rounded_um)}`
   // add left padding
   while (coordinate_str.length < 9) {
-    if (coordinate_um < 0) {
+    if (isNegative) {
       coordinate_str = `-0${coordinate_str.slice(1)}`
     } else {
       coordinate_str = `0${coordinate_str}`
