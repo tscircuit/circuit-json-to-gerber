@@ -16,7 +16,7 @@ import type {
 import { strokeWidthRatio } from "@tscircuit/alphabet"
 import { isSilkscreenShape } from "./getSilkscreenShapeStroke"
 import stableStringify from "fast-json-stable-stringify"
-import { getSolderPasteRotation } from "./getSolderPasteRotation"
+import { createSolderPasteRotationResolver } from "./createSolderPasteRotationResolver"
 import type { AnyGerberCommand } from "../any_gerber_command"
 import type { ApertureTemplateConfig } from "../commands/define_aperture_template"
 import { gerberBuilder } from "../gerber-builder"
@@ -708,6 +708,7 @@ function getAllApertureTemplateConfigsForLayer({
   glayer_name: GerberLayerName
   flip_y_axis: boolean
 }): LayerApertureConfig[] {
+  const getSolderPasteRotation = createSolderPasteRotationResolver(circuitJson)
   const configs: LayerApertureConfig[] = []
   const configHashMap = new Set<string>()
   const isSoldermaskLayer = glayer_name.endsWith("_Mask")
@@ -718,7 +719,8 @@ function getAllApertureTemplateConfigsForLayer({
   )
 
   let apertureFunction: CopperApertureFunction = "Conductor"
-  const addConfigIfNew = (geometry: ApertureTemplateConfig) => {
+  const addConfigIfNew = (input: ApertureTemplateConfig) => {
+    let geometry = input
     if (
       flip_y_axis &&
       "macro_name" in geometry &&
@@ -772,7 +774,7 @@ function getAllApertureTemplateConfigsForLayer({
         if (elm.shape === "polygon" && !glayer_name.endsWith("_Paste")) continue
         const roundedPasteConfig = getRoundedSolderPasteApertureConfig({
           paste: elm,
-          rotationDegrees: getSolderPasteRotation(elm, circuitJson),
+          rotationDegrees: getSolderPasteRotation(elm),
           flipYAxis: flip_y_axis,
         })
         if (roundedPasteConfig) {
@@ -791,7 +793,7 @@ function getAllApertureTemplateConfigsForLayer({
           getApertureConfigFromPcbSolderPaste(
             elm,
             elm.shape === "pill" || elm.shape === "rotated_pill"
-              ? getSolderPasteRotation(elm, circuitJson)
+              ? getSolderPasteRotation(elm)
               : 0,
           ),
         )

@@ -1,4 +1,4 @@
-import { getSolderPasteRotation } from "./getSolderPasteRotation"
+import { createSolderPasteRotationResolver } from "./createSolderPasteRotationResolver"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
   getPillApertureConfig,
@@ -182,6 +182,7 @@ export const convertCircuitJsonToGerberCommands = (
   circuitJson: AnyCircuitElement[],
   opts: { flip_y_axis?: boolean } = {},
 ): LayerToGerberCommandsMap => {
+  const getSolderPasteRotation = createSolderPasteRotationResolver(circuitJson)
   const boardOwners = createBoardOwnerMap(circuitJson)
   const standaloneViasByPosition = new Map<string, PcbVia[]>()
   for (const element of circuitJson) {
@@ -1515,7 +1516,7 @@ export const convertCircuitJsonToGerberCommands = (
 
           const roundedPasteConfig = getRoundedSolderPasteApertureConfig({
             paste: element,
-            rotationDegrees: getSolderPasteRotation(element, circuitJson),
+            rotationDegrees: getSolderPasteRotation(element),
             flipYAxis: opts.flip_y_axis ?? false,
           })
           if (roundedPasteConfig) {
@@ -1550,7 +1551,7 @@ export const convertCircuitJsonToGerberCommands = (
           }
 
           const glayer = glayers[getGerberLayerName(layer, "paste")]
-          const rotation = getSolderPasteRotation(element, circuitJson)
+          const rotation = getSolderPasteRotation(element)
           const isPill =
             element.shape === "pill" || element.shape === "rotated_pill"
           const apertureConfig = getApertureConfigFromPcbSolderPaste(
