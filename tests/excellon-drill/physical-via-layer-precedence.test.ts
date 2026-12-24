@@ -39,12 +39,16 @@ const expectDrillSpan = (
   circuitJson: AnyCircuitElement[],
   firstLayer: number,
   lastLayer: number,
+  drillType: "PTH" | "Blind" | "Buried",
 ) => {
   const files = convertCircuitJsonToExcellonDrillCommandLayers({ circuitJson })
   const filename = `drill-L${firstLayer}-L${lastLayer}.drl`
   expect(Object.keys(files)).toEqual([filename])
   const output = stringifyExcellonDrill(files[filename])
-  expect(output).toContain(`Plated,${firstLayer},${lastLayer},PTH`)
+  expect(output).toContain(
+    `TF.FileFunction,Plated,${firstLayer},${lastLayer},${drillType}`,
+  )
+  expect(output).toContain("; #@! TA.AperFunction,ViaDrill\nT10C0.150000")
   expect(output.match(/^X1\.0000Y2\.0000$/gm)).toHaveLength(1)
 }
 
@@ -68,25 +72,44 @@ test.each([2, 4, 6, 8])(
       },
       numLayers,
     )
-    expectDrillSpan(circuitJson, 1, numLayers)
+    expectDrillSpan(circuitJson, 1, numLayers, "PTH")
   },
 )
 
 test.each([
-  { layers: ["inner1", "top"], firstLayer: 1, lastLayer: 2 },
-  { layers: ["inner2", "inner1"], firstLayer: 2, lastLayer: 3 },
-  { layers: ["bottom", "inner2"], firstLayer: 3, lastLayer: 4 },
-])("physical span $layers overrides legacy through-via endpoints", (span) => {
-  expectDrillSpan(
-    makeCircuit({
-      layers: [...span.layers],
-      from_layer: "top",
-      to_layer: "bottom",
-    }),
-    span.firstLayer,
-    span.lastLayer,
-  )
-})
+  {
+    layers: ["inner1", "top"],
+    firstLayer: 1,
+    lastLayer: 2,
+    drillType: "Blind",
+  },
+  {
+    layers: ["inner2", "inner1"],
+    firstLayer: 2,
+    lastLayer: 3,
+    drillType: "Buried",
+  },
+  {
+    layers: ["bottom", "inner2"],
+    firstLayer: 3,
+    lastLayer: 4,
+    drillType: "Blind",
+  },
+] as const)(
+  "physical span $layers overrides legacy through-via endpoints",
+  (span) => {
+    expectDrillSpan(
+      makeCircuit({
+        layers: [...span.layers],
+        from_layer: "top",
+        to_layer: "bottom",
+      }),
+      span.firstLayer,
+      span.lastLayer,
+      span.drillType,
+    )
+  },
+)
 
 test.each([
   { name: "missing", layers: undefined },
@@ -94,7 +117,7 @@ test.each([
 ])(
   "$name physical layers fall back to normalized legacy endpoints",
   ({ layers }) => {
-    expectDrillSpan(makeCircuit({ layers }), 1, 2)
+    expectDrillSpan(makeCircuit({ layers }), 1, 2, "Blind")
   },
 )
 
@@ -107,6 +130,7 @@ test("missing layer metadata defaults to a through-board drill", () => {
     }),
     1,
     4,
+    "PTH",
   )
 })
 
@@ -124,6 +148,7 @@ test("single-span export filters by physical layers without mutating the input",
     }),
   )
   expect(throughDrill).toContain("X1.0000Y2.0000")
+  expect(blindDrill).toContain("TF.FileFunction,Plated,1,2,Blind")
   expect(blindDrill).not.toContain("X1.0000Y2.0000")
   expect(circuitJson).toEqual(original)
 })

@@ -174,7 +174,17 @@ const getFileFunctionLayerSpan = ({
 
   const requestedLayerSpan = getRequestedLayerSpan(layer_span)
   const span = normalizeLayerSpan(requestedLayerSpan, layerCount)
-  return `Plated,${getLayerNumber(span.from_layer, layerCount)},${getLayerNumber(span.to_layer, layerCount)},PTH`
+  const first = getLayerNumber(span.from_layer, layerCount)
+  const last = getLayerNumber(span.to_layer, layerCount)
+  // X2 .FileFunction distinguishes through, blind and buried drills by
+  // how many outer copper layers the physical span reaches.
+  let drillType = "Buried"
+  if (first === 1 && last === layerCount) {
+    drillType = "PTH"
+  } else if (first === 1 || last === layerCount) {
+    drillType = "Blind"
+  }
+  return `Plated,${first},${last},${drillType}`
 }
 
 const getViaDrillLocationKey = (via: {
