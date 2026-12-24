@@ -69,6 +69,10 @@ test("USB-C oval NPTH is included in drill and Gerber clearances", async () => {
     "; #@! TF.FileFunction,NonPlated,1,4,NPTH",
   )
 
+  expect(unplatedDrillOutput).toContain(
+    "; #@! TA.AperFunction,ComponentDrill\n",
+  )
+
   const innerCopperClearPolarityCount = gerberLayers.In1_Cu.filter(
     (command) => command.command_code === "LP" && command.polarity === "C",
   ).length
