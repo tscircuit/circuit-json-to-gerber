@@ -6,6 +6,7 @@ import {
 } from "./defineAperturesForLayer"
 import type {
   AnyCircuitElement,
+  PcbCopperPour,
   PcbPlatedHole,
   PcbViaInput,
   PcbVia,
@@ -38,6 +39,7 @@ import { findApertureNumber } from "./findApertureNumber"
 import { getCommandHeaders } from "./getCommandHeaders"
 import { getGerberLayerName } from "./getGerberLayerName"
 import { offsetPolygonOutline } from "./offsetPolygonOutline"
+import { orderCopperPoursOuterFirst } from "./orderCopperPoursOuterFirst"
 import {
   glyphAdvanceRatio,
   glyphWidthRatio,
@@ -805,9 +807,16 @@ export const convertCircuitJsonToGerberCommands = (
   // Copper pours must be rendered before traces/pads/vias so that:
   // 1. Pour is drawn (LPD - dark)
   // 2. Cutouts are drawn (LPC - clear)
-  // 3. Traces/pads/vias are drawn on top (LPD - dark)
+  // 3. Nested island pours are drawn after enclosing LPC cutouts
+  // 4. Traces/pads/vias are drawn on top (LPD - dark)
   for (const layer of copperLayerRefs) {
-    for (const element of circuitJson) {
+    const layerPours = orderCopperPoursOuterFirst(
+      circuitJson.filter(
+        (element): element is PcbCopperPour =>
+          element.type === "pcb_copper_pour" && layer === element.layer,
+      ),
+    )
+    for (const element of layerPours) {
       if (element.type === "pcb_copper_pour" && layer === element.layer) {
         const copper_glayer = glayers[getGerberLayerName(layer, "copper")]
 
