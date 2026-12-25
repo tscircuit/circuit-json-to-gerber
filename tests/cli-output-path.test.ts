@@ -47,10 +47,13 @@ for (const [inputName, outputName, ...options] of [
   ["board.json", "board.gerbers.zip"],
   ["board", "board.gerbers.zip"],
   ["board.CIRCUIT.JSON", "board.gerbers.zip"],
-  ["project.circuit.json/board.json", "project.circuit.json/board.gerbers.zip"],
+  [
+    "project.circuit.json/board.json",
+    join("project.circuit.json", "board.gerbers.zip"),
+  ],
   [
     "project.circuit.json/board.circuit.json",
-    "project.circuit.json/board.gerbers.zip",
+    join("project.circuit.json", "board.gerbers.zip"),
   ],
   ["board.json", "custom.zip", "-o", "custom.zip"],
   ["board.json", "custom.zip", "--output", "custom.zip"],
