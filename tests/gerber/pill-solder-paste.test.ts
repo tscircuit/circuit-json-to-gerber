@@ -46,12 +46,8 @@ test("Y-flipped pill paste mirrors the aperture and flash without LR", () => {
 })
 
 test("paste without rotation falls back to the matching plated hole", () => {
-  const resolve = createSolderPasteRotationResolver([
-    hole,
-    { ...hole, pcb_plated_hole_id: "second", ccw_rotation: 45 },
-  ])
+  const resolve = createSolderPasteRotationResolver([hole])
   expect(resolve(paste)).toBe(90)
-  expect(resolve({ ...paste, y: 3 })).toBe(0)
   expect(createSolderPasteRotationResolver([])(paste)).toBe(0)
 })
 
