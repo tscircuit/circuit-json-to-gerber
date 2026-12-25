@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { AnyCircuitElement, PcbSolderPaste } from "circuit-json"
 import { convertSoupToGerberCommands } from "src/gerber/convert-soup-to-gerber-commands"
-import { getSolderPasteRotation } from "src/gerber/convert-soup-to-gerber-commands/getSolderPasteRotation"
+import { createSolderPasteRotationResolver } from "src/gerber/convert-soup-to-gerber-commands/createSolderPasteRotationResolver"
 import { stringifyGerberCommandLayers } from "src/gerber/stringify-gerber"
 
 const paste: PcbSolderPaste = {
@@ -46,15 +46,12 @@ test("Y-flipped pill paste mirrors the aperture and flash without LR", () => {
 })
 
 test("paste without rotation falls back to the matching plated hole", () => {
-  expect(getSolderPasteRotation(paste, [hole])).toBe(90)
-  expect(getSolderPasteRotation(paste, [])).toBe(0)
+  const resolve = createSolderPasteRotationResolver([hole])
+  expect(resolve(paste)).toBe(90)
+  expect(createSolderPasteRotationResolver([])(paste)).toBe(0)
 })
 
 test("explicit zero paste rotation overrides the plated hole", () => {
-  expect(
-    getSolderPasteRotation(
-      { ...paste, shape: "rotated_pill", ccw_rotation: 0 },
-      [hole],
-    ),
-  ).toBe(0)
+  const resolve = createSolderPasteRotationResolver([hole])
+  expect(resolve({ ...paste, shape: "rotated_pill", ccw_rotation: 0 })).toBe(0)
 })
