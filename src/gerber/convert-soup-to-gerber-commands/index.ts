@@ -942,9 +942,19 @@ export const convertCircuitJsonToGerberCommands = (
     }
   }
 
+  // Clear polarity removes everything already drawn on the layer. Finish the
+  // holes in silkscreen graphics before adding independent marks like "+".
+  const hasSilkscreenHoles = (element: AnyCircuitElement) =>
+    element.type === "pcb_silkscreen_graphic" &&
+    Boolean(element.brep_shape?.inner_rings?.length)
+  const backgrounds = circuitJson.filter(hasSilkscreenHoles)
+  const drawingOrder = backgrounds.length
+    ? [...backgrounds, ...circuitJson.filter((e) => !hasSilkscreenHoles(e))]
+    : circuitJson
+
   // SECOND PASS: Process all other elements (traces, pads, vias, etc.)
   for (const layer of [...copperLayerRefs, "edgecut"] as const) {
-    const elements = layer === "edgecut" ? edgeCutElements : circuitJson
+    const elements = layer === "edgecut" ? edgeCutElements : drawingOrder
     for (const element of elements) {
       if (element.type === "pcb_trace") {
         if (layer === "edgecut") continue
@@ -1182,6 +1192,8 @@ export const convertCircuitJsonToGerberCommands = (
             glayer.push(
               ...gerberBuilder()
                 .add("set_layer_polarity", { polarity: "D" })
+                // A curved hole can leave the next stroke in arc mode.
+                .add("set_movement_mode_to_linear", {})
                 .build(),
             )
           }
