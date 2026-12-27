@@ -713,14 +713,16 @@ export const convertCircuitJsonToGerberCommands = (
     })
 
     const vertices_loop = [...ring.vertices, ring.vertices[0]]
+    let endedInCircularMode = false
 
     for (let i = 0; i < vertices_loop.length - 1; i++) {
       const start = vertices_loop[i]
       const end = vertices_loop[i + 1]
 
       if (start.bulge && Math.abs(start.bulge) > 1e-9) {
-        const bulge = (opts.flip_y_axis ? -1 : 1) * (start.bulge as number)
-        if (bulge > 0) {
+        const originalBulge = start.bulge as number
+        const gerberBulge = (opts.flip_y_axis ? -1 : 1) * originalBulge
+        if (gerberBulge > 0) {
           // CCW
           builder.add("set_movement_mode_to_counterclockwise_circular", {})
         } else {
@@ -737,6 +739,7 @@ export const convertCircuitJsonToGerberCommands = (
 
         if (d < 1e-9) {
           builder.add("set_movement_mode_to_linear", {})
+          endedInCircularMode = false
           builder.add("plot_operation", {
             x: end.x,
             y: mfy(end.y),
@@ -744,10 +747,11 @@ export const convertCircuitJsonToGerberCommands = (
           continue
         }
 
-        const abs_b = Math.abs(bulge)
+        const abs_b = Math.abs(originalBulge)
         const theta = 4 * Math.atan(abs_b)
         if (Math.abs(Math.sin(theta / 2)) < 1e-9) {
           builder.add("set_movement_mode_to_linear", {})
+          endedInCircularMode = false
           builder.add("plot_operation", {
             x: end.x,
             y: mfy(end.y),
@@ -757,7 +761,7 @@ export const convertCircuitJsonToGerberCommands = (
         const R = d / (2 * Math.sin(theta / 2))
         const alpha = (Math.PI - theta) / 2
         const phi = Math.atan2(dy, dx)
-        const delta_angle = bulge > 0 ? alpha : -alpha
+        const delta_angle = originalBulge > 0 ? alpha : -alpha
         const angle_p1_center = phi + delta_angle
         const Cx = p1.x + R * Math.cos(angle_p1_center)
         const Cy = p1.y + R * Math.sin(angle_p1_center)
@@ -771,11 +775,17 @@ export const convertCircuitJsonToGerberCommands = (
           i: i_offset,
           j: opts.flip_y_axis ? -j_offset : j_offset,
         })
+        endedInCircularMode = true
       } else {
         // line
         builder.add("set_movement_mode_to_linear", {})
+        endedInCircularMode = false
         builder.add("plot_operation", { x: end.x, y: mfy(end.y) })
       }
+    }
+
+    if (endedInCircularMode) {
+      builder.add("set_movement_mode_to_linear", {})
     }
   }
 
