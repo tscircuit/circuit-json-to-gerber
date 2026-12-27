@@ -19,12 +19,12 @@ afterEach(async () => {
   )
 })
 
-async function prepareBoard(inputName: string) {
+async function prepareBoard(inputName: string, contents = source) {
   const cwd = await mkdtemp(join(tmpdir(), "gerber-cli-"))
   temporaryDirectories.push(cwd)
   const inputPath = join(cwd, inputName)
   await mkdir(dirname(inputPath), { recursive: true })
-  await writeFile(inputPath, source)
+  await writeFile(inputPath, contents)
   return { cwd, inputPath }
 }
 
@@ -99,3 +99,45 @@ for (const outputOption of [
     expect(await readFile(inputPath)).toEqual(source)
   })
 }
+
+test("four-layer board thickness in the exported Gerber ZIP", async () => {
+  const input = await readFile(
+    join(import.meta.dir, "repros/board-thickness/board.circuit.json"),
+  )
+  const circuitJson = JSON.parse(input.toString())
+  const [board] = circuitJson
+  const { cwd } = await prepareBoard("board.circuit.json", input)
+  const { exitCode, stderr } = await runCli(cwd, "board.circuit.json")
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+
+  const zip = await JSZip.loadAsync(
+    await readFile(join(cwd, "board.gerbers.zip")),
+  )
+  const jobs = zip.file(/\.gbrjob$/i)
+  const job = jobs.length ? JSON.parse(await jobs[0].async("string")) : null
+  const files = Object.keys(zip.files).sort()
+  const thickness = job?.GeneralSpecs?.BoardThickness
+  await expect(circuitJson).toMatchCircuitJsonPcbAndMessageSnapshot(
+    import.meta.path,
+    "board-thickness",
+    [
+      jobs[0]?.name ?? "No Gerber Job file",
+      thickness == null
+        ? "BoardThickness missing"
+        : `GeneralSpecs.BoardThickness = ${thickness} mm`,
+      "",
+      "Layer images and drills",
+      ...files.filter((name) => /\.(gbr|drl)$/i.test(name)),
+    ],
+    {
+      circuitJsonLabel: `${board.width} × ${board.height} mm   /   ${board.num_layers} layers   /   ${board.thickness} mm thick`,
+      messageLabel: `board.gerbers.zip   /   ${files.length} files`,
+    },
+  )
+  expect({
+    inputThicknessMm: board.thickness,
+    inputLayers: board.num_layers,
+    exportedFiles: files,
+    exportedBoardThicknessMm: thickness ?? null,
+  }).toMatchSnapshot()
+})
