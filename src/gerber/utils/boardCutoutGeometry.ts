@@ -314,6 +314,26 @@ export const getOverlappingCutoutGroups = (
   return [...groups.values()].filter((group) => group.length > 1)
 }
 
+/** Group only the cutouts that are routed separately from the board perimeter. */
+export const getMergedEdgeCutGroups = (
+  edgeCutElements: AnyCircuitElement[],
+  boardOutlinePolygons: Polygon[],
+) => {
+  const hasPanel = edgeCutElements.some((e) => e.type === "pcb_panel")
+  const cutouts = edgeCutElements.filter(
+    (e): e is PcbCutout => e.type === "pcb_cutout",
+  )
+  if (hasPanel || !boardOutlinePolygons.length) {
+    return getOverlappingCutoutGroups(cutouts)
+  }
+  return getOverlappingCutoutGroups(
+    cutouts.filter(
+      (cutout) =>
+        !doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
+    ),
+  )
+}
+
 /**
  * Use for a group from getOverlappingCutoutGroups to get the merged outline
  * that replaces the group's individual cutout loops on Edge.Cuts.

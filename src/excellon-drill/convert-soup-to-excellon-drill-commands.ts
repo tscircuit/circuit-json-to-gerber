@@ -1,9 +1,13 @@
 import type { AnyCircuitElement, LayerRef } from "circuit-json"
 import type { AnyExcellonDrillCommand } from "./any-excellon-drill-command-map"
-import { isRectangularHole } from "../rectangular-hole"
+import { getEdgeCutElement, isRectangularHole } from "../rectangular-hole"
 import { excellonDrill } from "./excellon-drill-builder"
-import polygonClipping, { type Polygon, type Ring } from "polygon-clipping"
-import { getBoundFromCenteredRect } from "@tscircuit/math-utils"
+import {
+  getBoardOutlinePolygons,
+  getMergedEdgeCutGroups,
+  isCircleCutoutInCircuitJson,
+  isCutoutFullyInternal,
+} from "../gerber/utils/boardCutoutGeometry"
 
 export type DrillLayerSpan = {
   from_layer: LayerRef
@@ -279,95 +283,26 @@ const getDrillableElements = (circuitJson: Array<AnyCircuitElement>) => {
   )
 }
 
-const circleCutoutPolygonSegmentCount = 64
-
-const getBoardOutlinePolygons = (
-  circuitJson: Array<AnyCircuitElement>,
-): Array<Polygon> => {
-  return circuitJson.flatMap((element) => {
-    if (element.type !== "pcb_board") {
-      return []
-    }
-
-    if (element.outline && element.outline.length > 2) {
-      return [[element.outline.map((point) => [point.x, point.y])]]
-    }
-
-    const bounds = getBoundFromCenteredRect({
-      center: element.center!,
-      width: element.width!,
-      height: element.height!,
-    })
-
-    return [
-      [
-        [
-          [bounds.minX, bounds.minY],
-          [bounds.maxX, bounds.minY],
-          [bounds.maxX, bounds.maxY],
-          [bounds.minX, bounds.maxY],
-        ],
-      ],
-    ]
-  })
-}
-
-const getCircleCutoutPolygon = (
-  cutout: InternalCircularCutoutDrillElement,
-): Polygon => {
-  const points: Ring = []
-
-  for (let i = 0; i < circleCutoutPolygonSegmentCount; i++) {
-    const angle = (i / circleCutoutPolygonSegmentCount) * Math.PI * 2
-    points.push([
-      cutout.center.x + cutout.radius * Math.cos(angle),
-      cutout.center.y + cutout.radius * Math.sin(angle),
-    ])
-  }
-
-  return [points]
-}
-
-const isInternalCircularCutout = ({
-  cutout,
-  boardOutlinePolygons,
-}: {
-  cutout: InternalCircularCutoutDrillElement
-  boardOutlinePolygons: Array<Polygon>
-}) => {
-  const cutoutPolygon = getCircleCutoutPolygon(cutout)
-
-  return boardOutlinePolygons.some((boardOutlinePolygon) => {
-    const overlapsBoard =
-      polygonClipping.intersection(boardOutlinePolygon, cutoutPolygon).length >
-      0
-    const extendsOutsideBoard =
-      polygonClipping.difference(cutoutPolygon, boardOutlinePolygon).length > 0
-
-    return overlapsBoard && !extendsOutsideBoard
-  })
-}
-
 const getInternalCircularCutoutDrills = (
   circuitJson: Array<AnyCircuitElement>,
 ): Array<InternalCircularCutoutDrillElement> => {
+  const circles = circuitJson.filter(isCircleCutoutInCircuitJson)
+  if (!circles.length) return []
   const boardOutlinePolygons = getBoardOutlinePolygons(circuitJson)
+  if (!boardOutlinePolygons.length) return []
 
-  return circuitJson.filter(
-    (element): element is InternalCircularCutoutDrillElement => {
-      if (element.type !== "pcb_cutout") {
-        return false
-      }
-
-      if (element.shape !== "circle") {
-        return false
-      }
-
-      return isInternalCircularCutout({
-        cutout: element,
-        boardOutlinePolygons,
-      })
-    },
+  // Edge.Cuts routes a merged opening as one contour. Drilling each
+  // constituent circle as well would leave overlapping NPTH hits.
+  const routed = new Set(
+    getMergedEdgeCutGroups(
+      circuitJson.map(getEdgeCutElement),
+      boardOutlinePolygons,
+    ).flat(),
+  )
+  return circles.filter(
+    (cutout) =>
+      !routed.has(cutout) &&
+      isCutoutFullyInternal({ cutout, boardOutlinePolygons }),
   )
 }
 
@@ -729,25 +664,22 @@ export const convertCircuitJsonToExcellonDrillCommandLayers = ({
       }),
     ]),
   )
-  const hasNonPlatedDrill = circuitJson.some((element) => {
-    return element.type === "pcb_hole" && getHoleDiameter(element) !== undefined
+  const mayHaveNonPlatedDrills = circuitJson.some(
+    (element) =>
+      (element.type === "pcb_hole" && getHoleDiameter(element) !== undefined) ||
+      isCircleCutoutInCircuitJson(element),
+  )
+  if (!mayHaveNonPlatedDrills) return platedDrillLayers
+
+  const nonPlated = convertCircuitJsonToExcellonDrillCommands({
+    circuitJson,
+    is_plated: false,
+    flip_y_axis,
   })
-
-  const hasInternalCircularCutoutDrill =
-    getInternalCircularCutoutDrills(circuitJson).length > 0
-
-  if (!hasNonPlatedDrill && !hasInternalCircularCutoutDrill) {
+  if (!nonPlated.some((command) => command.command_code === "define_tool")) {
     return platedDrillLayers
   }
-
-  return {
-    ...platedDrillLayers,
-    "drill_npth.drl": convertCircuitJsonToExcellonDrillCommands({
-      circuitJson,
-      is_plated: false,
-      flip_y_axis,
-    }),
-  }
+  return { ...platedDrillLayers, "drill_npth.drl": nonPlated }
 }
 
 /**

@@ -76,7 +76,7 @@ import {
   doesSolidCutoutOverlapBoardEdge,
   getBoardOutlinePolygons,
   getMergedCutoutOutline,
-  getOverlappingCutoutGroups,
+  getMergedEdgeCutGroups,
   isCutoutFullyInternal,
   getSolidCutoutOutlinePolygon,
 } from "../utils/boardCutoutGeometry"
@@ -318,18 +318,11 @@ export const convertCircuitJsonToGerberCommands = (
   // Cutouts that stay standalone Edge.Cuts loops but overlap each other (e.g.
   // panel routing slots meeting at a board corner) are emitted once, as the
   // union of the group, so no two Edge.Cuts loops intersect.
-  const standaloneCutouts = edgeCutElements
-    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
-    .filter(
-      (cutout) =>
-        !(
-          hasBoard &&
-          !hasPanel &&
-          doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons })
-        ),
-    )
   const overlappingCutoutGroupByCutout = new Map<PcbCutout, PcbCutout[]>()
-  for (const group of getOverlappingCutoutGroups(standaloneCutouts)) {
+  for (const group of getMergedEdgeCutGroups(
+    edgeCutElements,
+    boardOutlinePolygons,
+  )) {
     for (const cutout of group)
       overlappingCutoutGroupByCutout.set(cutout, group)
   }
