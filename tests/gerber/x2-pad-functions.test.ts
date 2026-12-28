@@ -170,12 +170,8 @@ test("X2 copper functions distinguish equal-size traces, SMT pads, component pad
 
 test("equal-diameter via and PTH drills use different labelled tools", () => {
   const drill = convertCircuitJsonToGerberFiles(circuitJson)["drill-L1-L4.drl"]!
-  expect(drill).toContain(
-    "; #@! TA.AperFunction,Plated,PTH,ViaDrill\nT10C0.300000",
-  )
-  expect(drill).toContain(
-    "; #@! TA.AperFunction,Plated,PTH,ComponentDrill\nT11C0.300000",
-  )
+  expect(drill).toContain("; #@! TA.AperFunction,ViaDrill\nT10C0.300000")
+  expect(drill).toContain("; #@! TA.AperFunction,ComponentDrill\nT11C0.300000")
   const viaDrills = drill.split("T10\n")[1]!.split("T11\n")[0]!
   expect(viaDrills).toContain("X2.0000Y-2.5000")
   expect(viaDrills).toContain("X-4.0000Y2.0000")

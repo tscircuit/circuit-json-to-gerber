@@ -8,8 +8,8 @@ import autoViaCircuit from "../gerber/assets/autorouted-inner-layer-vias.json"
 
 test("preserves blind/buried physical spans and legacy endpoint-only inputs", () => {
   for (const [layers, expectedFile, expectedAttribute] of [
-    [["inner1", "top"], "drill-L1-L2.drl", "Plated,1,2,PTH"],
-    [["inner2", "inner1"], "drill-L2-L3.drl", "Plated,2,3,PTH"],
+    [["inner1", "top"], "drill-L1-L2.drl", "Plated,1,2,Blind"],
+    [["inner2", "inner1"], "drill-L2-L3.drl", "Plated,2,3,Buried"],
     [
       ["bottom", "inner2", "inner1", "top"],
       "drill-L1-L4.drl",

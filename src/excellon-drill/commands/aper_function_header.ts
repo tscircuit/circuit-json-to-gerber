@@ -12,9 +12,8 @@ export const aper_function_header = defineExcellonDrillCommand({
       .enum(["ViaDrill", "ComponentDrill"])
       .default("ComponentDrill"),
   }),
-  stringify({ is_plated, drill_function }) {
-    return is_plated
-      ? `; #@! TA.AperFunction,Plated,PTH,${drill_function}`
-      : "; #@! TA.AperFunction,NonPlated,NPTH,ComponentDrill"
+  stringify({ drill_function = "ComponentDrill" }) {
+    // XNC section 4: plating and span belong to TF.FileFunction, not the tool.
+    return `; #@! TA.AperFunction,${drill_function}`
   },
 })
