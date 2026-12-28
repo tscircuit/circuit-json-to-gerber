@@ -61,3 +61,26 @@ test("returns all Gerber and Excellon files for a multilayer board", () => {
   expect(files["drill-L1-L4.drl"]).toContain("X4.0000Y0.0000")
   expect(files["drill_npth.drl"]).toContain("X0.0000Y4.0000")
 })
+
+const exportJob = (...boardThicknesses: (number | undefined)[]) =>
+  convertCircuitJsonToGerberFiles(
+    boardThicknesses.map((boardThickness, index) => ({
+      type: "pcb_board",
+      pcb_board_id: String(index),
+      center: { x: index * 30, y: 0 },
+      width: 20,
+      height: 20,
+      num_layers: 4,
+      thickness: boardThickness,
+    })) as AnyCircuitElement[],
+  )["Gerber_job.gbrjob"]
+
+test("exports thickness in mm only when it is known for the whole job", () => {
+  expect(JSON.parse(exportJob(0.8)).GeneralSpecs.BoardThickness).toBe(0.8)
+  expect(JSON.parse(exportJob(1.2, 1.2)).GeneralSpecs.BoardThickness).toBe(1.2)
+  for (const boardThickness of [undefined, 0, -1, Number.NaN, Infinity]) {
+    expect(exportJob(boardThickness)).toBeUndefined()
+  }
+  expect(exportJob(0.8, undefined)).toBeUndefined()
+  expect(exportJob(0.8, 1.6)).toBeUndefined()
+})

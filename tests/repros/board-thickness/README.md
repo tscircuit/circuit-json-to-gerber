@@ -1,10 +1,10 @@
 # Board thickness in the Gerber ZIP
 
 The left panel renders the board and hole from [Circuit JSON](board.circuit.json).
-The right panel reads the converter CLI's ZIP. The 0.8 mm input has no
-corresponding Gerber Job file in this export.
+The right panel reads the converter CLI's ZIP. The job file now carries
+the input thickness of 0.8 mm in `GeneralSpecs.BoardThickness`.
 
-![Four-layer board and the 12 ZIP entries with no job file](../../__snapshots__/board-thickness.snap.svg)
+![Four-layer board and the 13 ZIP entries including the 0.8 mm job file](../../__snapshots__/board-thickness.snap.svg)
 
 Run `bun test tests/cli-output-path.test.ts -t "four-layer board"` to check
 the visual and textual snapshots. This test runs offline.

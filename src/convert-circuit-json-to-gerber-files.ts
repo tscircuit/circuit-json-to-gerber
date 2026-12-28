@@ -39,5 +39,21 @@ export const convertCircuitJsonToGerberFiles = (
     ]),
   )
 
-  return { ...gerberFiles, ...drillFiles }
+  const files: GerberFileMap = { ...gerberFiles, ...drillFiles }
+  const boards = circuitJson.filter((element) => element.type === "pcb_board")
+  const thickness = boards[0]?.thickness
+  // BoardThickness applies to the entire job, including every board on a panel.
+  if (
+    typeof thickness === "number" &&
+    Number.isFinite(thickness) &&
+    thickness > 0 &&
+    boards.every((board) => board.thickness === thickness)
+  ) {
+    files["Gerber_job.gbrjob"] = JSON.stringify(
+      { GeneralSpecs: { BoardThickness: thickness } },
+      null,
+      2,
+    )
+  }
+  return files
 }

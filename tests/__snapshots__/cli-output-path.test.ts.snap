@@ -2,7 +2,7 @@
 
 exports[`four-layer board thickness in the exported Gerber ZIP 1`] = `
 {
-  "exportedBoardThicknessMm": null,
+  "exportedBoardThicknessMm": 0.8,
   "exportedFiles": [
     "B_Cu.gbr",
     "B_Mask.gbr",
@@ -13,6 +13,7 @@ exports[`four-layer board thickness in the exported Gerber ZIP 1`] = `
     "F_Mask.gbr",
     "F_Paste.gbr",
     "F_SilkScreen.gbr",
+    "Gerber_job.gbrjob",
     "In1_Cu.gbr",
     "In2_Cu.gbr",
     "drill_npth.drl",
