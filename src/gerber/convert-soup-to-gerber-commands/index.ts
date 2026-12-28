@@ -1035,24 +1035,33 @@ export const convertCircuitJsonToGerberCommands = (
           )
             continue
 
+          // A physical via owns the pad and mask for its barrel. Flashing
+          // the route as well can grow the copper into an adjacent trace.
+          const key = JSON.stringify([board?.pcb_board_id, point.x, point.y])
+          const matchingVias = standaloneViasByPosition
+            .get(key)
+            ?.filter(
+              (via) =>
+                via.layers.includes(point.from_layer) &&
+                via.layers.includes(point.to_layer),
+            )
+          if (
+            matchingVias?.some(
+              (via) =>
+                point.hole_diameter === undefined ||
+                via.hole_diameter === point.hole_diameter,
+            )
+          )
+            continue
+
           const targetLayers = [glayers[getGerberLayerName(layer, "copper")]]
-          if (isOuterLayerRef(layer)) {
-            const key = JSON.stringify([board?.pcb_board_id, point.x, point.y])
-            const hasStandaloneVia = standaloneViasByPosition
-              .get(key)
-              ?.some(
-                (via) =>
-                  via.layers.includes(point.from_layer) &&
-                  via.layers.includes(point.to_layer),
-              )
+          if (isOuterLayerRef(layer) && !matchingVias?.length) {
             const isTented =
               layer === "top"
                 ? (point.tented_on_top ?? board?.default_via_tented_on_top)
                 : (point.tented_on_bottom ??
                   board?.default_via_tented_on_bottom)
-            // An explicit pcb_via owns its mask settings, even when a trace
-            // also describes the same transition.
-            if (!hasStandaloneVia && isTented === false) {
+            if (isTented === false) {
               targetLayers.push(
                 glayers[getGerberLayerName(layer, "soldermask")],
               )
