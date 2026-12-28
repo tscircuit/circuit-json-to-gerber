@@ -22,3 +22,28 @@ test("exports the issue's bottom polyimide stiffener as a closed outline file", 
   )
   expect(stiffenerFile.endsWith("M02*")).toBe(true)
 })
+
+test("does not emit empty stiffener Gerber layers for degenerate outlines or non-positive rects", () => {
+  const files = convertCircuitJsonToGerberFiles([
+    board,
+    {
+      ...rectangle,
+      pcb_stiffener_id: "stiffener_degenerate_poly",
+      shape: "polygon",
+      outline: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ],
+    } as any,
+    {
+      ...rectangle,
+      pcb_stiffener_id: "stiffener_zero_rect",
+      material: "fr4",
+      width: 0,
+      height: 2,
+    },
+  ])
+
+  expect(files["B_Stiffener_polyimide.gbr"]).toBeUndefined()
+  expect(files["B_Stiffener_fr4.gbr"]).toBeUndefined()
+})
