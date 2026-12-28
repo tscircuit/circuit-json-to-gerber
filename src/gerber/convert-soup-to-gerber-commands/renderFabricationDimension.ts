@@ -1,3 +1,4 @@
+import { glyphWidthRatio, letterSpacingRatio } from "@tscircuit/alphabet"
 import type { PcbFabricationNoteDimension } from "circuit-json"
 import type { AnyGerberCommand } from "../any_gerber_command"
 import { getApertureConfigFromPcbFabricationNoteDimension } from "./defineAperturesForLayer"
@@ -90,15 +91,32 @@ export const renderFabricationDimension = ({
   })
 
   if (element.text) {
+    // Keep the label on the outside of the dimension, away from the feature.
+    const side = offsetVector.x * px + offsetVector.y * py < 0 ? -1 : 1
+    const lineAngle = Math.atan2(dy, dx)
+    const rotation = element.text_ccw_rotation ?? (lineAngle * 180) / Math.PI
+
+    // Project the label box onto the line normal. A horizontal label on a
+    // vertical dimension needs clearance for its width, not just its height.
+    const angle = (rotation * Math.PI) / 180 - lineAngle
+    const width =
+      element.font_size *
+      (element.text.length * glyphWidthRatio +
+        (element.text.length - 1) * letterSpacingRatio)
+    const halfExtent =
+      (Math.abs(Math.cos(angle)) * element.font_size +
+        Math.abs(Math.sin(angle)) * width) /
+      2
+    const padding = Math.max(0.1, element.font_size * 0.2)
+    const distance = side * (halfExtent + arrowHalfWidth + padding)
     renderText({
       ...element,
       anchor_position: {
-        x: (dimStart.x + dimEnd.x) / 2,
-        y: (dimStart.y + dimEnd.y) / 2,
+        x: (dimStart.x + dimEnd.x) / 2 + px * distance,
+        y: (dimStart.y + dimEnd.y) / 2 + py * distance,
       },
       anchor_alignment: "center",
-      ccw_rotation:
-        element.text_ccw_rotation ?? (Math.atan2(dy, dx) * 180) / Math.PI,
+      ccw_rotation: rotation,
     })
   }
 }
