@@ -1,6 +1,6 @@
 export type Point = { x: number; y: number }
 
-const getSignedPolygonArea = (points: Point[]) => {
+export const getSignedPolygonArea = (points: Point[]) => {
   let area = 0
   for (let i = 0; i < points.length; i++) {
     const current = points[i]
