@@ -1,0 +1,23 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`four-layer board thickness in the exported Gerber ZIP 1`] = `
+{
+  "exportedBoardThicknessMm": null,
+  "exportedFiles": [
+    "B_Cu.gbr",
+    "B_Mask.gbr",
+    "B_Paste.gbr",
+    "B_SilkScreen.gbr",
+    "Edge_Cuts.gbr",
+    "F_Cu.gbr",
+    "F_Mask.gbr",
+    "F_Paste.gbr",
+    "F_SilkScreen.gbr",
+    "In1_Cu.gbr",
+    "In2_Cu.gbr",
+    "drill_npth.drl",
+  ],
+  "inputLayers": 4,
+  "inputThicknessMm": 0.8,
+}
+`;
