@@ -15,6 +15,8 @@ type InternalCircularCutoutDrillElement = Extract<
   { type: "pcb_cutout"; shape: "circle" }
 >
 
+type DrillToolKey = `${"ViaDrill" | "ComponentDrill"}:${number}`
+
 type DrillElement =
   | Exclude<AnyCircuitElement, { type: "pcb_cutout" }>
   | InternalCircularCutoutDrillElement
@@ -539,12 +541,12 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
     .add("FMAT", { format: 2 }) // Assuming format 2 for the example
     .add("unit_format", { unit: "METRIC", lz: null })
 
-  let tool_counter = 10 // Start tool numbering from 10 for example
-
-  // Equal diameters still need distinct tools for via and component drills.
-  const diameterToToolNumber: Record<string, number> = {}
-  const getToolKey = (element: DrillElement, diameter: number) =>
-    `${element.type === "pcb_via" ? "ViaDrill" : "ComponentDrill"}:${diameter}`
+  // Map insertion order preserves the first use of each tool. Equal diameters
+  // still need distinct tools for via and component drills.
+  const tools = new Map<
+    DrillToolKey,
+    { number: number; drills: DrillElement[] }
+  >()
 
   // Define tools
   for (const element of drillElements) {
@@ -559,133 +561,99 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
     ) {
       continue
     }
-    if (is_plated && element.type === "pcb_hole") {
-      continue
-    }
 
     const holeDiameter = getHoleDiameter(element)
 
     if (!holeDiameter) continue
 
-    const toolKey = getToolKey(element, holeDiameter)
-    if (!diameterToToolNumber[toolKey]) {
+    const drillFunction =
+      element.type === "pcb_via" ? "ViaDrill" : "ComponentDrill"
+    const key: DrillToolKey = `${drillFunction}:${holeDiameter}`
+    let tool = tools.get(key)
+    if (!tool) {
+      tool = { number: 10 + tools.size, drills: [] }
+      tools.set(key, tool)
       builder.add("aper_function_header", {
         is_plated,
-        drill_function:
-          element.type === "pcb_via" ? "ViaDrill" : "ComponentDrill",
+        drill_function: drillFunction,
       })
       builder.add("define_tool", {
-        tool_number: tool_counter,
+        tool_number: tool.number,
         diameter: holeDiameter,
       })
-      diameterToToolNumber[toolKey] = tool_counter
-      tool_counter++
     }
+    tool.drills.push(element)
   }
 
   builder.add("percent_sign", {})
   builder.add("G90", {})
   builder.add("G05", {})
 
-  // --------------------
-  // Execute drills/slots
-  // --------------------
-  for (let i = 10; i < tool_counter; i++) {
-    builder.add("use_tool", { tool_number: i })
-    for (const element of drillElements) {
+  for (const tool of tools.values()) {
+    builder.add("use_tool", { tool_number: tool.number })
+    for (const element of tool.drills) {
+      const drillCenter = getDrillCenter(element)
+      const centerX = drillCenter.x
+      const centerY = drillCenter.y
+      const yMultiplier = getYMultiplier(flip_y_axis)
+
       if (
-        element.type === "pcb_plated_hole" ||
-        element.type === "pcb_hole" ||
-        element.type === "pcb_via" ||
-        element.type === "pcb_cutout"
+        "hole_width" in element &&
+        typeof element.hole_width === "number" &&
+        "hole_height" in element &&
+        typeof element.hole_height === "number"
       ) {
-        if (
-          element.type !== "pcb_cutout" &&
-          !shouldIncludeElement({
-            element,
-            is_plated,
-            layer_span,
-            layerCount,
-          })
-        ) {
-          continue
-        }
-        if (is_plated && element.type === "pcb_hole") {
-          continue
-        }
+        const holeWidth = element.hole_width
+        const holeHeight = element.hole_height
+        const maxDim = Math.max(holeWidth, holeHeight)
+        const minDim = Math.min(holeWidth, holeHeight)
 
-        const holeDiameter = getHoleDiameter(element)
-
-        if (
-          !holeDiameter ||
-          diameterToToolNumber[getToolKey(element, holeDiameter)] !== i
-        ) {
-          continue
-        }
-
-        const drillCenter = getDrillCenter(element)
-        const centerX = drillCenter.x
-        const centerY = drillCenter.y
-        const yMultiplier = getYMultiplier(flip_y_axis)
-
-        if (
-          "hole_width" in element &&
-          typeof element.hole_width === "number" &&
-          "hole_height" in element &&
-          typeof element.hole_height === "number"
-        ) {
-          const holeWidth = element.hole_width
-          const holeHeight = element.hole_height
-          const maxDim = Math.max(holeWidth, holeHeight)
-          const minDim = Math.min(holeWidth, holeHeight)
-
-          if (Math.abs(maxDim - minDim) <= 1e-6) {
-            builder.add("drill_at", {
-              x: centerX,
-              y: centerY * yMultiplier,
-            })
-            continue
-          }
-
-          const rotationDegrees = getHoleRotationDegrees(element)
-          const rotationRadians = (rotationDegrees * Math.PI) / 180
-          const cosTheta = Math.cos(rotationRadians)
-          const sinTheta = Math.sin(rotationRadians)
-
-          const slotHalfLength = (maxDim - minDim) / 2
-          const { startRelative, endRelative } = getSlotEndpoints({
-            holeWidth,
-            holeHeight,
-            slotHalfLength,
-          })
-
-          const rotatePoint = ({ x, y }: { x: number; y: number }) => ({
-            x: x * cosTheta - y * sinTheta,
-            y: x * sinTheta + y * cosTheta,
-          })
-
-          const startPoint = rotatePoint(startRelative)
-          const endPoint = rotatePoint(endRelative)
-
-          const startX = centerX + startPoint.x
-          const startY = (centerY + startPoint.y) * yMultiplier
-          const endX = centerX + endPoint.x
-          const endY = (centerY + endPoint.y) * yMultiplier
-
-          builder.add("G85", {
-            start: { x: startX, y: startY },
-            x: endX,
-            y: endY,
-            width: minDim,
+        if (Math.abs(maxDim - minDim) <= 1e-6) {
+          builder.add("drill_at", {
+            x: centerX,
+            y: centerY * yMultiplier,
           })
           continue
         }
 
-        builder.add("drill_at", {
-          x: centerX,
-          y: centerY * yMultiplier,
+        const rotationDegrees = getHoleRotationDegrees(element)
+        const rotationRadians = (rotationDegrees * Math.PI) / 180
+        const cosTheta = Math.cos(rotationRadians)
+        const sinTheta = Math.sin(rotationRadians)
+
+        const slotHalfLength = (maxDim - minDim) / 2
+        const { startRelative, endRelative } = getSlotEndpoints({
+          holeWidth,
+          holeHeight,
+          slotHalfLength,
         })
+
+        const rotatePoint = ({ x, y }: { x: number; y: number }) => ({
+          x: x * cosTheta - y * sinTheta,
+          y: x * sinTheta + y * cosTheta,
+        })
+
+        const startPoint = rotatePoint(startRelative)
+        const endPoint = rotatePoint(endRelative)
+
+        const startX = centerX + startPoint.x
+        const startY = (centerY + startPoint.y) * yMultiplier
+        const endX = centerX + endPoint.x
+        const endY = (centerY + endPoint.y) * yMultiplier
+
+        builder.add("G85", {
+          start: { x: startX, y: startY },
+          x: endX,
+          y: endY,
+          width: minDim,
+        })
+        continue
       }
+
+      builder.add("drill_at", {
+        x: centerX,
+        y: centerY * yMultiplier,
+      })
     }
   }
 
