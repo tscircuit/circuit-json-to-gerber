@@ -15,6 +15,8 @@ type InternalCircularCutoutDrillElement = Extract<
   { type: "pcb_cutout"; shape: "circle" }
 >
 
+type DrillToolKey = `${"ViaDrill" | "ComponentDrill"}:${number}`
+
 type DrillElement =
   | Exclude<AnyCircuitElement, { type: "pcb_cutout" }>
   | InternalCircularCutoutDrillElement
@@ -541,7 +543,10 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
 
   // Map insertion order preserves the first use of each tool. Equal diameters
   // still need distinct tools for via and component drills.
-  const tools = new Map<string, { number: number; drills: DrillElement[] }>()
+  const tools = new Map<
+    DrillToolKey,
+    { number: number; drills: DrillElement[] }
+  >()
 
   // Define tools
   for (const element of drillElements) {
@@ -563,7 +568,7 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
 
     const drillFunction =
       element.type === "pcb_via" ? "ViaDrill" : "ComponentDrill"
-    const key = `${drillFunction}:${holeDiameter}`
+    const key: DrillToolKey = `${drillFunction}:${holeDiameter}`
     let tool = tools.get(key)
     if (!tool) {
       tool = { number: 10 + tools.size, drills: [] }

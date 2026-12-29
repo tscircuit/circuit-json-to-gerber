@@ -72,26 +72,26 @@ M30`,
   )
 })
 
-test("adding tool diameters does not rescan each hole's layer span", () => {
-  const countLayerReads = (diameters: number[]) => {
-    let reads = 0
-    const circuitJson = diameters.map((diameter, index) => ({
-      ...roundHole(index, diameter),
-      get layers(): LayerRef[] {
-        reads++
-        return ["top", "bottom"]
-      },
-    }))
-    const commands = convertCircuitJsonToExcellonDrillCommands({
-      circuitJson,
-      is_plated: true,
-    })
-    expect(commands.filter((c) => c.command_code === "drill_at")).toHaveLength(
-      diameters.length,
-    )
-    return reads
-  }
+const countLayerReads = (diameters: number[]) => {
+  let reads = 0
+  const circuitJson = diameters.map((diameter, index) => ({
+    ...roundHole(index, diameter),
+    get layers(): LayerRef[] {
+      reads++
+      return ["top", "bottom"]
+    },
+  }))
+  const commands = convertCircuitJsonToExcellonDrillCommands({
+    circuitJson,
+    is_plated: true,
+  })
+  expect(commands.filter((c) => c.command_code === "drill_at")).toHaveLength(
+    diameters.length,
+  )
+  return reads
+}
 
+test("adding tool diameters does not rescan each hole's layer span", () => {
   const oneTool = countLayerReads([0.3, 0.3, 0.3, 0.3])
   expect(countLayerReads([0.3, 0.4, 0.5, 0.6])).toBeLessThanOrEqual(oneTool)
 })
