@@ -4,13 +4,9 @@ import type { AnyCircuitElement } from "circuit-json"
 import { convertCircuitJsonToPcbSvg, type PcbSvgOptions } from "circuit-to-svg"
 import gerberToSvg from "gerber-to-svg"
 import pcbStackup, { type Stackup } from "pcb-stackup"
+import { convertSoupToGerberCommands } from "src/gerber/convert-soup-to-gerber-commands"
+import { stringifyGerberCommandLayers } from "src/gerber/stringify-gerber"
 import { Readable } from "stream"
-
-type Slot = {
-  start: { x: number; y: number }
-  end: { x: number; y: number }
-  diameter: number
-}
 
 type PasteRotationQueues = Map<string, number[]>
 
@@ -69,140 +65,6 @@ const toMicrons = (valueMm: number) => valueMm * 1000
 const toFixedKey = (value: number) => value.toFixed(3)
 
 const parseGerberNumber = (value: string) => Number(value) / 1_000_000
-
-const parseDrillSlots = (drill?: string): Slot[] => {
-  if (!drill) return []
-
-  const slots: Slot[] = []
-  const toolDiameters: Record<string, number> = {}
-  let currentToolDiameter: number | undefined
-  let lastPoint: { x: number; y: number } | undefined
-
-  const toolDefineRegex = /^T(\d+)C([\d.]+)/
-  const toolSelectRegex = /^T(\d+)$/
-  const moveRegex = /^X(-?[\d.]+)Y(-?[\d.]+)/
-  const slotRegex = /^G85X(-?[\d.]+)Y(-?[\d.]+)/
-
-  for (const rawLine of drill.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line) continue
-
-    const toolDefineMatch = line.match(toolDefineRegex)
-    if (toolDefineMatch) {
-      const [, toolId, diameterStr] = toolDefineMatch
-      const diameter = Number(diameterStr)
-      if (Number.isFinite(diameter)) {
-        toolDiameters[toolId] = diameter
-        currentToolDiameter = diameter
-      }
-      continue
-    }
-
-    const toolSelectMatch = line.match(toolSelectRegex)
-    if (toolSelectMatch) {
-      const [, toolId] = toolSelectMatch
-      const diameter = toolDiameters[toolId]
-      currentToolDiameter = diameter
-      continue
-    }
-
-    const moveMatch = line.match(moveRegex)
-    if (moveMatch) {
-      lastPoint = {
-        x: Number(moveMatch[1]),
-        y: Number(moveMatch[2]),
-      }
-      continue
-    }
-
-    const slotMatch = line.match(slotRegex)
-    if (slotMatch && lastPoint && currentToolDiameter) {
-      slots.push({
-        start: { ...lastPoint },
-        end: { x: Number(slotMatch[1]), y: Number(slotMatch[2]) },
-        diameter: currentToolDiameter,
-      })
-      lastPoint = {
-        x: Number(slotMatch[1]),
-        y: Number(slotMatch[2]),
-      }
-    }
-  }
-
-  return slots
-}
-
-const buildCapsulePath = ({ start, end, diameter }: Slot) => {
-  const sx = toMicrons(start.x)
-  const sy = toMicrons(start.y)
-  const ex = toMicrons(end.x)
-  const ey = toMicrons(end.y)
-
-  const dx = ex - sx
-  const dy = ey - sy
-  const length = Math.hypot(dx, dy)
-  if (!isFinite(length) || length === 0) return undefined
-
-  const px = -dy / length
-  const py = dx / length
-  const radius = toMicrons(diameter / 2)
-
-  const offset = (v: { x: number; y: number }, nx: number, ny: number) => ({
-    x: v.x + nx * radius,
-    y: v.y + ny * radius,
-  })
-
-  const startPoint = { x: sx, y: sy }
-  const endPoint = { x: ex, y: ey }
-
-  const startOuter = offset(startPoint, px, py)
-  const endOuter = offset(endPoint, px, py)
-  const startInner = offset(startPoint, -px, -py)
-  const endInner = offset(endPoint, -px, -py)
-
-  const arc = `${radius.toFixed(3)} ${radius.toFixed(3)} 0 0 0`
-
-  return [
-    `M ${startOuter.x.toFixed(3)} ${startOuter.y.toFixed(3)}`,
-    `L ${endOuter.x.toFixed(3)} ${endOuter.y.toFixed(3)}`,
-    `A ${arc} ${endInner.x.toFixed(3)} ${endInner.y.toFixed(3)}`,
-    `L ${startInner.x.toFixed(3)} ${startInner.y.toFixed(3)}`,
-    `A ${arc} ${startOuter.x.toFixed(3)} ${startOuter.y.toFixed(3)}`,
-    "Z",
-  ].join(" ")
-}
-
-const injectSlotSvg = (svg: string, slots: Slot[], svgId: string) => {
-  if (!slots.length) return svg
-
-  const defsCloseIndex = svg.indexOf("</defs>")
-  if (defsCloseIndex === -1) return svg
-
-  let slotIndex = 0
-  const slotDefs: string[] = []
-  const slotUses: string[] = []
-
-  for (const slot of slots) {
-    const path = buildCapsulePath(slot)
-    if (!path) continue
-    const slotId = `${svgId}_slot-${slotIndex++}`
-    slotDefs.push(`<path id="${slotId}" d="${path}" fill="#000"/>`)
-    slotUses.push(`<use xlink:href="#${slotId}"/>`)
-  }
-
-  if (!slotDefs.length) return svg
-
-  const defsInsertion = slotDefs.join("")
-  const withDefs =
-    svg.slice(0, defsCloseIndex) + defsInsertion + svg.slice(defsCloseIndex)
-
-  const drillGroupRegex = /(<g id="[^"]*_drill[^"]*">)([\s\S]*?)(<\/g>)/g
-
-  return withDefs.replace(drillGroupRegex, (match, open, content, close) => {
-    if (content.includes("_slot-")) return match
-    return `${open}${content}${slotUses.join("")}${close}`
-  })
-}
 
 const parsePastePillRotations = (gerber?: string): PasteRotationQueues => {
   if (!gerber) return new Map()
@@ -592,10 +454,6 @@ const getGerberStackupSvg = async (
     gerber: Readable.from(gerberOutput[filename]),
   }))
 
-  const slots = Object.entries(gerberOutput)
-    .filter(([filename]) => isDrillLayerName(filename))
-    .flatMap(([, drill]) => parseDrillSlots(drill))
-
   const pasteRotations = {
     top: parsePastePillRotations(gerberOutput["F_Paste"]),
     bottom: parsePastePillRotations(gerberOutput["B_Paste"]),
@@ -617,7 +475,7 @@ const getGerberStackupSvg = async (
   const svgIdMatch = stackupView.svg.match(/id="([^"]+)"/)
   if (!svgIdMatch) return stackupView.svg
 
-  let enhancedSvg = injectSlotSvg(stackupView.svg, slots, svgIdMatch[1])
+  let enhancedSvg = stackupView.svg
   if (prefersBottomView) {
     enhancedSvg = injectPasteRotation(enhancedSvg, pasteRotations.bottom)
   } else {
@@ -713,10 +571,13 @@ const renderCircuitJsonPcbAndGerberSnapshotSvg = async ({
 const renderCircuitJsonPcbAndMessageSnapshotSvg = ({
   circuitJson,
   message,
+  outputSvg,
   opts = {},
 }: {
   circuitJson: AnyCircuitElement[]
   message: string | string[]
+  /** Rendered in the output card instead of the message when given. */
+  outputSvg?: string
   opts?: CircuitJsonPcbMessageSnapshotOptions
 }) => {
   const circuitSvg = convertCircuitJsonToPcbSvg(circuitJson, {
@@ -771,10 +632,20 @@ const renderCircuitJsonPcbAndMessageSnapshotSvg = ({
       height: panelHeight,
     }),
     `<rect x="${rightCardX + contentXOffset}" y="${contentY}" width="${panelWidth}" height="${panelHeight}" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>`,
-    ...messageLines.map(
-      (line, index) =>
-        `<text x="${rightCardX + contentXOffset + 24}" y="${contentY + 56 + index * 30}" class="snapshot-message" fill="${opts.messageColor ?? "#fca5a5"}">${escapeXml(line)}</text>`,
-    ),
+    ...(outputSvg
+      ? [
+          positionSvg({
+            svg: outputSvg,
+            x: rightCardX + contentXOffset,
+            y: contentY,
+            width: panelWidth,
+            height: panelHeight,
+          }),
+        ]
+      : messageLines.map(
+          (line, index) =>
+            `<text x="${rightCardX + contentXOffset + 24}" y="${contentY + 56 + index * 30}" class="snapshot-message" fill="${opts.messageColor ?? "#fca5a5"}">${escapeXml(line)}</text>`,
+        )),
     "</svg>",
   ].join("")
 }
@@ -858,16 +729,50 @@ async function toMatchCircuitJsonPcbAndMessageSnapshot(
   return expect([svg]).toMatchMultipleSvgSnapshots(testPathOriginal, [svgName])
 }
 
+/**
+ * Snapshots the circuit JSON PCB beside the Gerber layers converted from it,
+ * or beside "GERBER ERROR: <message>" when the conversion throws, so a repro
+ * test stays unchanged while its fix updates the snapshot.
+ */
+async function toMatchGerberLayersOrErrorSnapshot(
+  this: any,
+  circuitJson: AnyCircuitElement[],
+  testPathOriginal: string,
+  svgName: string,
+  layerNames: string[],
+) {
+  const svg = await Promise.resolve()
+    .then(() =>
+      stringifyGerberCommandLayers(convertSoupToGerberCommands(circuitJson)),
+    )
+    .then(
+      async (gerberOutput) =>
+        renderCircuitJsonPcbAndMessageSnapshotSvg({
+          circuitJson,
+          message: [],
+          outputSvg: await renderGerberLayerOverlaySvg(
+            gerberOutput,
+            svgName,
+            layerNames,
+          ),
+          opts: { messageLabel: `Gerber view: ${layerNames.join(" + ")}` },
+        }),
+      (error: Error) =>
+        renderCircuitJsonPcbAndMessageSnapshotSvg({
+          circuitJson,
+          message: `GERBER ERROR: ${error.message}`,
+        }),
+    )
+
+  return expect([svg]).toMatchMultipleSvgSnapshots(testPathOriginal, [svgName])
+}
+
 async function toMatchGerberSnapshot(
   this: any,
   gerberOutput: Record<string, string>,
   testPathOriginal: string,
   svgName?: string,
 ) {
-  const slots = Object.entries(gerberOutput)
-    .filter(([filename]) => filename.endsWith(".drl"))
-    .flatMap(([, drill]) => parseDrillSlots(drill))
-
   const pasteRotations = {
     top: parsePastePillRotations(gerberOutput["F_Paste"]),
     bottom: parsePastePillRotations(gerberOutput["B_Paste"]),
@@ -890,7 +795,6 @@ async function toMatchGerberSnapshot(
         const svgIdMatch = layer.svg.match(/id="([^"]+)"/)
         let enhancedSvg = layer.svg
         if (svgIdMatch) {
-          enhancedSvg = injectSlotSvg(enhancedSvg, slots, svgIdMatch[1])
           const id = svgIdMatch[1]
           if (/_top$/.test(id)) {
             enhancedSvg = injectPasteRotation(enhancedSvg, pasteRotations.top)
@@ -922,6 +826,7 @@ expect.extend({
     toMatchCircuitJsonPcbAndGerberSnapshot as any,
   toMatchCircuitJsonPcbAndMessageSnapshot:
     toMatchCircuitJsonPcbAndMessageSnapshot as any,
+  toMatchGerberLayersOrErrorSnapshot: toMatchGerberLayersOrErrorSnapshot as any,
 })
 
 declare module "bun:test" {
@@ -954,6 +859,11 @@ declare module "bun:test" {
       svgName: string,
       message: string | string[],
       opts?: CircuitJsonPcbMessageSnapshotOptions,
+    ): Promise<MatcherResult>
+    toMatchGerberLayersOrErrorSnapshot(
+      testImportMetaPath: string,
+      svgName: string,
+      layerNames: string[],
     ): Promise<MatcherResult>
   }
 }

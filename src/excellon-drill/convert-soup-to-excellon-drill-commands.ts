@@ -1,5 +1,6 @@
 import type { AnyCircuitElement, LayerRef } from "circuit-json"
 import type { AnyExcellonDrillCommand } from "./any-excellon-drill-command-map"
+import { isRectangularHole } from "../rectangular-hole"
 import { excellonDrill } from "./excellon-drill-builder"
 import polygonClipping, { type Polygon, type Ring } from "polygon-clipping"
 import { getBoundFromCenteredRect } from "@tscircuit/math-utils"
@@ -392,6 +393,8 @@ const getDrillElements = ({
 }
 
 const getHoleDiameter = (element: DrillElement) => {
+  if (isRectangularHole(element)) return undefined
+
   if ("hole_diameter" in element && typeof element.hole_diameter === "number") {
     return element.hole_diameter
   }
@@ -669,16 +672,12 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
           const endX = centerX + endPoint.x
           const endY = (centerY + endPoint.y) * yMultiplier
 
-          builder
-            .add("drill_at", {
-              x: startX,
-              y: startY,
-            })
-            .add("G85", {
-              x: endX,
-              y: endY,
-              width: minDim,
-            })
+          builder.add("G85", {
+            start: { x: startX, y: startY },
+            x: endX,
+            y: endY,
+            width: minDim,
+          })
           continue
         }
 
@@ -698,19 +697,6 @@ export const convertCircuitJsonToExcellonDrillCommands = ({
 const getDrillLayerSpanKey = (span: DrillLayerSpan, layerCount: number) => {
   const normalizedSpan = normalizeLayerSpan(span, layerCount)
   return `L${getLayerNumber(normalizedSpan.from_layer, layerCount)}-L${getLayerNumber(normalizedSpan.to_layer, layerCount)}`
-}
-
-const hasDrillGeometry = (element: AnyCircuitElement) => {
-  if ("hole_diameter" in element && typeof element.hole_diameter === "number") {
-    return true
-  }
-
-  return (
-    "hole_width" in element &&
-    typeof element.hole_width === "number" &&
-    "hole_height" in element &&
-    typeof element.hole_height === "number"
-  )
 }
 
 export const convertCircuitJsonToExcellonDrillCommandLayers = ({
@@ -744,7 +730,7 @@ export const convertCircuitJsonToExcellonDrillCommandLayers = ({
     ]),
   )
   const hasNonPlatedDrill = circuitJson.some((element) => {
-    return element.type === "pcb_hole" && hasDrillGeometry(element)
+    return element.type === "pcb_hole" && getHoleDiameter(element) !== undefined
   })
 
   const hasInternalCircularCutoutDrill =

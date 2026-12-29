@@ -1,3 +1,4 @@
+import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
   getPillApertureConfig,
@@ -9,6 +10,7 @@ import type {
   PcbViaInput,
   PcbVia,
 } from "circuit-json"
+import { getEdgeCutElement } from "../../rectangular-hole"
 import { pairs } from "../utils/pairs"
 import { gerberBuilder } from "../gerber-builder"
 import type { LayerToGerberCommandsMap } from "./GerberLayerName"
@@ -28,6 +30,7 @@ import {
   getApertureConfigFromPcbSmtpad,
   getApertureConfigFromPcbSmtpadSoldermask,
   getApertureConfigFromPcbSolderPaste,
+  getRoundedSolderPasteApertureConfig,
   getApertureConfigFromOuterDiameter,
 } from "./defineAperturesForLayer"
 import type { PcbCutout } from "circuit-json"
@@ -72,10 +75,15 @@ import polygonClipping, {
 import {
   doesSolidCutoutOverlapBoardEdge,
   getBoardOutlinePolygons,
+  getMergedCutoutOutline,
+  getOverlappingCutoutGroups,
   isCutoutFullyInternal,
   getSolidCutoutOutlinePolygon,
 } from "../utils/boardCutoutGeometry"
-import { emitCutoutEdgeCuts } from "../utils/emitCutoutEdgeCuts"
+import {
+  emitCutoutEdgeCuts,
+  emitMergedCutoutsEdgeCuts,
+} from "../utils/emitCutoutEdgeCuts"
 import {
   getRotatedRectPoints,
   isGeometryChangingRectRotation,
@@ -295,16 +303,36 @@ export const convertCircuitJsonToGerberCommands = (
     return y
   }
   const boardOutlinePolygons = getBoardOutlinePolygons(circuitJson)
+  const edgeCutElements = circuitJson.map(getEdgeCutElement)
 
   // Only cutouts that straddle the board edge are subtracted from the outline.
   // Internal cutouts stay as standalone CW Edge.Cuts loops (see pcb_cutout branch).
-  const solidCutoutPolygons = circuitJson
+  const solidCutoutPolygons = edgeCutElements
     .filter((element): element is PcbCutout => element.type === "pcb_cutout")
     .filter((cutout) =>
       doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons }),
     )
     .map(getSolidCutoutOutlinePolygon)
     .filter((polygon): polygon is Polygon => polygon !== null)
+
+  // Cutouts that stay standalone Edge.Cuts loops but overlap each other (e.g.
+  // panel routing slots meeting at a board corner) are emitted once, as the
+  // union of the group, so no two Edge.Cuts loops intersect.
+  const standaloneCutouts = edgeCutElements
+    .filter((element): element is PcbCutout => element.type === "pcb_cutout")
+    .filter(
+      (cutout) =>
+        !(
+          hasBoard &&
+          !hasPanel &&
+          doesSolidCutoutOverlapBoardEdge({ cutout, boardOutlinePolygons })
+        ),
+    )
+  const overlappingCutoutGroupByCutout = new Map<PcbCutout, PcbCutout[]>()
+  for (const group of getOverlappingCutoutGroups(standaloneCutouts)) {
+    for (const cutout of group)
+      overlappingCutoutGroupByCutout.set(cutout, group)
+  }
 
   const renderPillFlash = ({
     glayer,
@@ -505,32 +533,34 @@ export const convertCircuitJsonToGerberCommands = (
       })() ||
       "center"
 
+    // (initialX, initialY) is the bottom-left corner of the text box and y
+    // points up. The anchor is the point of the box that anchorAlignment names.
     switch (anchorAlignment) {
       case "top_left":
+        initialY -= textHeight
         break
       case "top_center":
         initialX -= textWidth / 2
+        initialY -= textHeight
         break
       case "top_right":
         initialX -= textWidth
-        break
-      case "center_right":
-        initialY -= textHeight / 2
+        initialY -= textHeight
         break
       case "center_left":
+        initialY -= textHeight / 2
+        break
+      case "center_right":
         initialX -= textWidth
         initialY -= textHeight / 2
         break
       case "bottom_left":
-        initialY -= textHeight
         break
       case "bottom_center":
         initialX -= textWidth / 2
-        initialY -= textHeight
         break
       case "bottom_right":
         initialX -= textWidth
-        initialY -= textHeight
         break
       default:
         initialX -= textWidth / 2
@@ -542,8 +572,8 @@ export const convertCircuitJsonToGerberCommands = (
     const anchoredY = initialY
 
     let rotation = element.ccw_rotation || 0
-    const cx = anchoredX + textWidth / 2
-    const cy = anchoredY + textHeight / 2
+    // Mirroring and rotation leave the anchor where it is
+    const anchor = element.anchor_position
     const transforms: Matrix[] = []
 
     const shouldMirror =
@@ -553,16 +583,20 @@ export const convertCircuitJsonToGerberCommands = (
 
     if (shouldMirror) {
       transforms.push(
-        translate(cx, cy),
+        translate(anchor.x, anchor.y),
         { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 },
-        translate(-cx, -cy),
+        translate(-anchor.x, -anchor.y),
       )
       rotation = -rotation
     }
 
     if (rotation) {
       const rad = (rotation * Math.PI) / 180
-      transforms.push(translate(cx, cy), rotate(rad), translate(-cx, -cy))
+      transforms.push(
+        translate(anchor.x, anchor.y),
+        rotate(rad),
+        translate(-anchor.x, -anchor.y),
+      )
     }
 
     const transformMatrix =
@@ -580,18 +614,18 @@ export const convertCircuitJsonToGerberCommands = (
       }
 
       const paddedRect = [
-        { x: initialX - padding.left, y: initialY - padding.top },
+        { x: initialX - padding.left, y: initialY - padding.bottom },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY - padding.top,
+          y: initialY - padding.bottom,
         },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
         {
           x: initialX - padding.left,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
       ].map(applyTransform)
 
@@ -887,7 +921,11 @@ export const convertCircuitJsonToGerberCommands = (
 
         copper_glayer.push(...all_pour_commands)
 
-        if (element.covered_with_solder_mask === false) {
+        // Only outer layers have soldermask to open.
+        if (
+          element.covered_with_solder_mask === false &&
+          (layer === "top" || layer === "bottom")
+        ) {
           const mask_layer = glayers[getGerberLayerName(layer, "soldermask")]
           // D-codes are local to each file; copper functions can split apertures
           // that the mask layer shares. Remap the region aperture when copying.
@@ -906,7 +944,8 @@ export const convertCircuitJsonToGerberCommands = (
 
   // SECOND PASS: Process all other elements (traces, pads, vias, etc.)
   for (const layer of [...copperLayerRefs, "edgecut"] as const) {
-    for (const element of circuitJson) {
+    const elements = layer === "edgecut" ? edgeCutElements : circuitJson
+    for (const element of elements) {
       if (element.type === "pcb_trace") {
         if (layer === "edgecut") continue
         const route = element.route
@@ -1474,55 +1513,67 @@ export const convertCircuitJsonToGerberCommands = (
             continue
           }
 
-          const glayer = glayers[getGerberLayerName(layer, "paste")]
-          let rotation = 0
-          if (
-            "ccw_rotation" in element &&
-            typeof element.ccw_rotation === "number"
-          ) {
-            rotation = element.ccw_rotation
-          } else {
-            // Solder paste has no rotation, so use the matching plated hole's rotation.
-            const platedHole = circuitJson.find(
-              (
-                candidate,
-              ): candidate is PcbPlatedHole & { ccw_rotation: number } =>
-                candidate.type === "pcb_plated_hole" &&
-                candidate.x === element.x &&
-                candidate.y === element.y &&
-                "ccw_rotation" in candidate &&
-                typeof candidate.ccw_rotation === "number",
+          const roundedPasteConfig = getRoundedSolderPasteApertureConfig({
+            paste: element,
+            rotationDegrees: getSolderPasteRotation(element, circuitJson),
+            flipYAxis: opts.flip_y_axis ?? false,
+          })
+          if (roundedPasteConfig) {
+            const glayer = glayers[getGerberLayerName(layer, "paste")]
+            glayer.push(
+              ...gerberBuilder()
+                .add("select_aperture", {
+                  aperture_number: findApertureNumber(
+                    glayer,
+                    roundedPasteConfig,
+                  ),
+                })
+                .add("flash_operation", { x: element.x, y: mfy(element.y) })
+                .build(),
             )
-            if (platedHole) {
-              rotation = platedHole.ccw_rotation
-            }
+            continue
           }
 
-          let apertureConfig = getApertureConfigFromPcbSolderPaste(element)
-          if (
-            element.shape === "pill" &&
-            (rotation === 90 || rotation === 270)
-          ) {
-            apertureConfig = getApertureConfigFromPcbSolderPaste({
-              ...element,
-              width: element.height,
-              height: element.width,
+          if (element.shape === "rotated_rect") {
+            const glayer = glayers[getGerberLayerName(layer, "paste")]
+            addClosedRegionFromPoints({
+              target: glayer,
+              apertureSource: glayer,
+              points: getRotatedRectPoints({
+                center: { x: element.x, y: element.y },
+                width: element.width,
+                height: element.height,
+                ccwRotationDegrees: element.ccw_rotation,
+              }),
             })
-            rotation = 0
+            continue
           }
+
+          const glayer = glayers[getGerberLayerName(layer, "paste")]
+          const rotation = getSolderPasteRotation(element, circuitJson)
+          const isPill =
+            element.shape === "pill" || element.shape === "rotated_pill"
+          const apertureConfig = getApertureConfigFromPcbSolderPaste(
+            element,
+            rotation,
+            opts.flip_y_axis,
+          )
+          // Pill apertures already contain the complete, optionally reflected
+          // geometry. Applying LR as well would rotate them a second time.
+          const loadRotation = isPill ? 0 : rotation
 
           const aperture_number = findApertureNumber(glayer, apertureConfig)
 
           const gb = gerberBuilder().add("select_aperture", {
             aperture_number,
           })
-          if (rotation) {
+          if (loadRotation) {
             gb.add("load_rotation", {
-              rotation_degrees: rotation,
+              rotation_degrees: loadRotation,
             })
           }
           gb.add("flash_operation", { x: element.x, y: mfy(element.y) })
-          if (rotation) {
+          if (loadRotation) {
             gb.add("load_rotation", { rotation_degrees: 0 })
           }
           glayer.push(...gb.build())
@@ -1900,6 +1951,26 @@ export const convertCircuitJsonToGerberCommands = (
           const cutout_builder = gerberBuilder().add("select_aperture", {
             aperture_number: 10,
           })
+          const overlappingGroup = overlappingCutoutGroupByCutout.get(
+            element as PcbCutout,
+          )
+          if (overlappingGroup) {
+            // Emit the whole group once, at its first cutout.
+            if (overlappingGroup[0] !== element) continue
+            emitMergedCutoutsEdgeCuts({
+              mergedOutline: getMergedCutoutOutline(overlappingGroup),
+              builder: cutout_builder,
+              mfy,
+              drawCw:
+                hasBoard &&
+                !hasPanel &&
+                overlappingGroup.every((cutout) =>
+                  isCutoutFullyInternal({ cutout, boardOutlinePolygons }),
+                ),
+            })
+            ec_layer.push(...cutout_builder.build())
+            continue
+          }
           // Internal cutouts (fully inside the board, not touching the edge)
           // must use CW winding so fill rules treat the loop as a hole.
           const drawCw =
