@@ -2,6 +2,7 @@ import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
   getPillApertureConfig,
+  getRectangularHoleOpening,
   type CopperApertureFunction,
 } from "./defineAperturesForLayer"
 import type {
@@ -10,7 +11,11 @@ import type {
   PcbViaInput,
   PcbVia,
 } from "circuit-json"
-import { getEdgeCutElement } from "../../rectangular-hole"
+import {
+  getEdgeCutElement,
+  type RectangularPcbHole,
+  isRectangularHole,
+} from "../../rectangular-hole"
 import { pairs } from "../utils/pairs"
 import { gerberBuilder } from "../gerber-builder"
 import type { LayerToGerberCommandsMap } from "./GerberLayerName"
@@ -471,6 +476,48 @@ export const convertCircuitJsonToGerberCommands = (
 
     regionBuilder.add("end_region_statement", {})
     target.push(...regionBuilder.build())
+  }
+
+  const renderRectangularHole = (
+    glayer: AnyGerberCommand[],
+    element: RectangularPcbHole,
+    layerType: "copper" | "soldermask",
+  ) => {
+    const opening = getRectangularHoleOpening(
+      element,
+      layerType === "soldermask",
+    )
+    if (!opening) return
+    if (layerType === "copper") {
+      glayer.push(
+        ...gerberBuilder().add("set_layer_polarity", { polarity: "C" }).build(),
+      )
+    }
+    if (opening.isRegion) {
+      addClosedRegionFromPoints({
+        target: glayer,
+        apertureSource: glayer,
+        apertureFunction: layerType === "copper" ? "Conductor" : undefined,
+        points: getRotatedRectPoints({
+          center: { x: element.x, y: element.y },
+          ...opening.rect,
+        }),
+      })
+    } else {
+      glayer.push(
+        ...gerberBuilder()
+          .add("select_aperture", {
+            aperture_number: findApertureNumber(glayer, opening.aperture),
+          })
+          .add("flash_operation", { x: element.x, y: mfy(element.y) })
+          .build(),
+      )
+    }
+    if (layerType === "copper") {
+      glayer.push(
+        ...gerberBuilder().add("set_layer_polarity", { polarity: "D" }).build(),
+      )
+    }
   }
 
   const renderVectorText = (
@@ -1795,6 +1842,10 @@ export const convertCircuitJsonToGerberCommands = (
               })
               continue
             }
+            if (isRectangularHole(element)) {
+              renderRectangularHole(glayer, element, "soldermask")
+              continue
+            }
             if (element.hole_shape !== "circle") {
               console.warn(
                 "NOT IMPLEMENTED: drawing gerber for non-round holes",
@@ -2031,6 +2082,11 @@ export const convertCircuitJsonToGerberCommands = (
             .add("set_layer_polarity", { polarity: "D" })
             .build(),
         )
+        continue
+      }
+
+      if (isRectangularHole(element)) {
+        renderRectangularHole(copperGlayer, element, "copper")
         continue
       }
 
