@@ -713,21 +713,14 @@ export const convertCircuitJsonToGerberCommands = (
     })
 
     const vertices_loop = [...ring.vertices, ring.vertices[0]]
+    let isCircularMode = false
 
     for (let i = 0; i < vertices_loop.length - 1; i++) {
       const start = vertices_loop[i]
       const end = vertices_loop[i + 1]
 
       if (start.bulge && Math.abs(start.bulge) > 1e-9) {
-        const bulge = (opts.flip_y_axis ? -1 : 1) * (start.bulge as number)
-        if (bulge > 0) {
-          // CCW
-          builder.add("set_movement_mode_to_counterclockwise_circular", {})
-        } else {
-          // CW
-          builder.add("set_movement_mode_to_clockwise_circular", {})
-        }
-
+        const originalBulge = start.bulge as number
         const p1 = { x: start.x, y: start.y }
         const p2 = { x: end.x, y: end.y }
 
@@ -741,10 +734,11 @@ export const convertCircuitJsonToGerberCommands = (
             x: end.x,
             y: mfy(end.y),
           })
+          isCircularMode = false
           continue
         }
 
-        const abs_b = Math.abs(bulge)
+        const abs_b = Math.abs(originalBulge)
         const theta = 4 * Math.atan(abs_b)
         if (Math.abs(Math.sin(theta / 2)) < 1e-9) {
           builder.add("set_movement_mode_to_linear", {})
@@ -752,12 +746,16 @@ export const convertCircuitJsonToGerberCommands = (
             x: end.x,
             y: mfy(end.y),
           })
+          isCircularMode = false
           continue
         }
+
+        // Compute the arc center in unflipped coordinates first, then reflect
+        // only the Y offset and arc direction when flip_y_axis is enabled.
         const R = d / (2 * Math.sin(theta / 2))
         const alpha = (Math.PI - theta) / 2
         const phi = Math.atan2(dy, dx)
-        const delta_angle = bulge > 0 ? alpha : -alpha
+        const delta_angle = originalBulge > 0 ? alpha : -alpha
         const angle_p1_center = phi + delta_angle
         const Cx = p1.x + R * Math.cos(angle_p1_center)
         const Cy = p1.y + R * Math.sin(angle_p1_center)
@@ -765,17 +763,34 @@ export const convertCircuitJsonToGerberCommands = (
         const i_offset = Cx - p1.x
         const j_offset = Cy - p1.y
 
+        const flippedBulge = (opts.flip_y_axis ? -1 : 1) * originalBulge
+        if (flippedBulge > 0) {
+          // CCW
+          builder.add("set_movement_mode_to_counterclockwise_circular", {})
+        } else {
+          // CW
+          builder.add("set_movement_mode_to_clockwise_circular", {})
+        }
+
         builder.add("plot_operation", {
           x: end.x,
           y: mfy(end.y),
           i: i_offset,
           j: opts.flip_y_axis ? -j_offset : j_offset,
         })
+        isCircularMode = true
       } else {
         // line
         builder.add("set_movement_mode_to_linear", {})
         builder.add("plot_operation", { x: end.x, y: mfy(end.y) })
+        isCircularMode = false
       }
+    }
+
+    // Restore modal linear interpolation (G01) so subsequent traces, regions,
+    // or text on the same layer are not plotted in circular G02/G03 mode.
+    if (isCircularMode) {
+      builder.add("set_movement_mode_to_linear", {})
     }
   }
 
