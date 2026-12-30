@@ -2,6 +2,7 @@ import { getSolderPasteRotation } from "./getSolderPasteRotation"
 import { createBoardOwnerMap } from "@tscircuit/circuit-json-util"
 import {
   getPillApertureConfig,
+  getRectangularHoleOpening,
   type CopperApertureFunction,
 } from "./defineAperturesForLayer"
 import type {
@@ -12,7 +13,7 @@ import type {
 } from "circuit-json"
 import {
   getEdgeCutElement,
-  getRectangularHoleDimensions,
+  type RectangularPcbHole,
   isRectangularHole,
 } from "../../rectangular-hole"
 import { pairs } from "../utils/pairs"
@@ -477,6 +478,48 @@ export const convertCircuitJsonToGerberCommands = (
     target.push(...regionBuilder.build())
   }
 
+  const renderRectangularHole = (
+    glayer: AnyGerberCommand[],
+    element: RectangularPcbHole,
+    layerType: "copper" | "soldermask",
+  ) => {
+    const opening = getRectangularHoleOpening(
+      element,
+      layerType === "soldermask",
+    )
+    if (!opening) return
+    if (layerType === "copper") {
+      glayer.push(
+        ...gerberBuilder().add("set_layer_polarity", { polarity: "C" }).build(),
+      )
+    }
+    if (opening.isRegion) {
+      addClosedRegionFromPoints({
+        target: glayer,
+        apertureSource: glayer,
+        apertureFunction: layerType === "copper" ? "Conductor" : undefined,
+        points: getRotatedRectPoints({
+          center: { x: element.x, y: element.y },
+          ...opening.rect,
+        }),
+      })
+    } else {
+      glayer.push(
+        ...gerberBuilder()
+          .add("select_aperture", {
+            aperture_number: findApertureNumber(glayer, opening.aperture),
+          })
+          .add("flash_operation", { x: element.x, y: mfy(element.y) })
+          .build(),
+      )
+    }
+    if (layerType === "copper") {
+      glayer.push(
+        ...gerberBuilder().add("set_layer_polarity", { polarity: "D" }).build(),
+      )
+    }
+  }
+
   const renderVectorText = (
     element: any,
     layer: LayerRef,
@@ -537,32 +580,34 @@ export const convertCircuitJsonToGerberCommands = (
       })() ||
       "center"
 
+    // (initialX, initialY) is the bottom-left corner of the text box and y
+    // points up. The anchor is the point of the box that anchorAlignment names.
     switch (anchorAlignment) {
       case "top_left":
+        initialY -= textHeight
         break
       case "top_center":
         initialX -= textWidth / 2
+        initialY -= textHeight
         break
       case "top_right":
         initialX -= textWidth
-        break
-      case "center_right":
-        initialY -= textHeight / 2
+        initialY -= textHeight
         break
       case "center_left":
+        initialY -= textHeight / 2
+        break
+      case "center_right":
         initialX -= textWidth
         initialY -= textHeight / 2
         break
       case "bottom_left":
-        initialY -= textHeight
         break
       case "bottom_center":
         initialX -= textWidth / 2
-        initialY -= textHeight
         break
       case "bottom_right":
         initialX -= textWidth
-        initialY -= textHeight
         break
       default:
         initialX -= textWidth / 2
@@ -574,8 +619,8 @@ export const convertCircuitJsonToGerberCommands = (
     const anchoredY = initialY
 
     let rotation = element.ccw_rotation || 0
-    const cx = anchoredX + textWidth / 2
-    const cy = anchoredY + textHeight / 2
+    // Mirroring and rotation leave the anchor where it is
+    const anchor = element.anchor_position
     const transforms: Matrix[] = []
 
     const shouldMirror =
@@ -585,16 +630,20 @@ export const convertCircuitJsonToGerberCommands = (
 
     if (shouldMirror) {
       transforms.push(
-        translate(cx, cy),
+        translate(anchor.x, anchor.y),
         { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 },
-        translate(-cx, -cy),
+        translate(-anchor.x, -anchor.y),
       )
       rotation = -rotation
     }
 
     if (rotation) {
       const rad = (rotation * Math.PI) / 180
-      transforms.push(translate(cx, cy), rotate(rad), translate(-cx, -cy))
+      transforms.push(
+        translate(anchor.x, anchor.y),
+        rotate(rad),
+        translate(-anchor.x, -anchor.y),
+      )
     }
 
     const transformMatrix =
@@ -612,18 +661,18 @@ export const convertCircuitJsonToGerberCommands = (
       }
 
       const paddedRect = [
-        { x: initialX - padding.left, y: initialY - padding.top },
+        { x: initialX - padding.left, y: initialY - padding.bottom },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY - padding.top,
+          y: initialY - padding.bottom,
         },
         {
           x: initialX + textWidth + padding.right,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
         {
           x: initialX - padding.left,
-          y: initialY + textHeight + padding.bottom,
+          y: initialY + textHeight + padding.top,
         },
       ].map(applyTransform)
 
@@ -1794,45 +1843,7 @@ export const convertCircuitJsonToGerberCommands = (
               continue
             }
             if (isRectangularHole(element)) {
-              const soldermaskMargin = element.soldermask_margin ?? 0
-              const { width, height, ccwRotation } =
-                getRectangularHoleDimensions(element)
-              const openingWidth = width + soldermaskMargin * 2
-              const openingHeight = height + soldermaskMargin * 2
-              if (openingWidth <= 0 || openingHeight <= 0) {
-                continue
-              }
-              if (
-                isGeometryChangingRectRotation({
-                  width: openingWidth,
-                  height: openingHeight,
-                  ccwRotationDegrees: ccwRotation,
-                })
-              ) {
-                addClosedRegionFromPoints({
-                  target: glayer,
-                  apertureSource: glayer,
-                  points: getRotatedRectPoints({
-                    center: { x: element.x, y: element.y },
-                    width: openingWidth,
-                    height: openingHeight,
-                    ccwRotationDegrees: ccwRotation,
-                  }),
-                })
-                continue
-              }
-              glayer.push(
-                ...gerberBuilder()
-                  .add("select_aperture", {
-                    aperture_number: findApertureNumber(glayer, {
-                      standard_template_code: "R",
-                      x_size: openingWidth,
-                      y_size: openingHeight,
-                    }),
-                  })
-                  .add("flash_operation", { x: element.x, y: mfy(element.y) })
-                  .build(),
-              )
+              renderRectangularHole(glayer, element, "soldermask")
               continue
             }
             if (element.hole_shape !== "circle") {
@@ -2075,51 +2086,7 @@ export const convertCircuitJsonToGerberCommands = (
       }
 
       if (isRectangularHole(element)) {
-        const { width, height, ccwRotation } =
-          getRectangularHoleDimensions(element)
-        if (width <= 0 || height <= 0) continue
-        copperGlayer.push(
-          ...gerberBuilder()
-            .add("set_layer_polarity", { polarity: "C" })
-            .build(),
-        )
-        if (
-          isGeometryChangingRectRotation({
-            width,
-            height,
-            ccwRotationDegrees: ccwRotation,
-          })
-        ) {
-          addClosedRegionFromPoints({
-            target: copperGlayer,
-            apertureSource: copperGlayer,
-            apertureFunction: "Conductor",
-            points: getRotatedRectPoints({
-              center: { x: element.x, y: element.y },
-              width,
-              height,
-              ccwRotationDegrees: ccwRotation,
-            }),
-          })
-        } else {
-          copperGlayer.push(
-            ...gerberBuilder()
-              .add("select_aperture", {
-                aperture_number: findApertureNumber(copperGlayer, {
-                  standard_template_code: "R",
-                  x_size: width,
-                  y_size: height,
-                }),
-              })
-              .add("flash_operation", { x: element.x, y: mfy(element.y) })
-              .build(),
-          )
-        }
-        copperGlayer.push(
-          ...gerberBuilder()
-            .add("set_layer_polarity", { polarity: "D" })
-            .build(),
-        )
+        renderRectangularHole(copperGlayer, element, "copper")
         continue
       }
 

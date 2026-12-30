@@ -141,3 +141,37 @@ test("rectangular and square non-plated holes emit copper-pour and soldermask cl
   // No plated or round non-plated drills exist, so no Excellon drill file is emitted
   expect(Object.keys(drillLayers)).toHaveLength(0)
 })
+
+test("a collapsed mask opening still clears bottom copper and restores dark polarity", () => {
+  const layers = convertCircuitJsonToGerberCommands([
+    circuitJson[0],
+    { ...circuitJson[1], layer: "bottom" } as PcbCopperPour,
+    {
+      type: "pcb_hole",
+      pcb_hole_id: "collapsed_mask",
+      hole_shape: "rect",
+      hole_width: 2,
+      hole_height: 1,
+      soldermask_margin: -0.5,
+      x: 1,
+      y: 2,
+    },
+  ])
+  for (const mask of [layers.F_Mask, layers.B_Mask]) {
+    expect(
+      mask.filter(
+        (cmd) => cmd.command_code === "D03" || cmd.command_code === "G36",
+      ),
+    ).toHaveLength(0)
+  }
+  expect(
+    layers.B_Cu.filter(
+      (cmd) => cmd.command_code === "LP" || cmd.command_code === "D03",
+    ),
+  ).toMatchObject([
+    { command_code: "LP", polarity: "D" },
+    { command_code: "LP", polarity: "C" },
+    { command_code: "D03", x: 1, y: 2 },
+    { command_code: "LP", polarity: "D" },
+  ])
+})

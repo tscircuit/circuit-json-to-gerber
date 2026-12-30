@@ -26,6 +26,11 @@ The output ZIP file will contain:
 - Gerber files (\*.gbr) for each layer
 - Plated drill file (plated.drl)
 - Unplated drill file (unplated.drl)
+- A Gerber Job file (`Gerber_job.gbrjob`) when all boards specify the same
+  finite, positive thickness. `GeneralSpecs.BoardThickness` is in millimeters.
+
+Check the thickness in the fabrication quote before ordering. A manufacturer
+may accept the job file without applying the thickness to the order.
 
 ## Library Usage
 
@@ -34,7 +39,7 @@ import { convertCircuitJsonToGerberFiles } from "circuit-json-to-gerber"
 
 const files = convertCircuitJsonToGerberFiles(circuitJson)
 
-// The result is filesystem-neutral and includes Gerber and Excellon files.
+// The result is filesystem-neutral and may also include a Gerber Job file.
 // Write it to disk, add it to a ZIP, or store it with any file API.
 for (const [fileName, contents] of Object.entries(files)) {
   await output.write(fileName, contents)

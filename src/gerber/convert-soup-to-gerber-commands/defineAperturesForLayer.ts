@@ -25,6 +25,7 @@ import { getAllTraceWidths } from "./getAllTraceWidths"
 import type { AnyCircuitElement } from "circuit-json"
 import {
   getRectangularHoleDimensions,
+  type RectangularPcbHole,
   isRectangularHole,
 } from "../../rectangular-hole"
 import { isGeometryChangingRectRotation } from "./getRotatedRectPoints"
@@ -210,6 +211,31 @@ export function defineAperturesForLayer({
 export const REGION_APERTURE_CONFIG = {
   standard_template_code: "C" as const,
   diameter: 0.001,
+}
+
+// Aperture definition and drawing must agree on both the mask expansion
+// and whether the opening needs a rotated region instead of a flash.
+export const getRectangularHoleOpening = (
+  element: RectangularPcbHole,
+  isSoldermaskLayer: boolean,
+) => {
+  const dimensions = getRectangularHoleDimensions(element)
+  const margin = isSoldermaskLayer ? (element.soldermask_margin ?? 0) : 0
+  const rect = {
+    width: dimensions.width + 2 * margin,
+    height: dimensions.height + 2 * margin,
+    ccwRotationDegrees: dimensions.ccwRotation,
+  }
+  if (rect.width <= 0 || rect.height <= 0) return null
+  const isRegion = isGeometryChangingRectRotation(rect)
+  const aperture = isRegion
+    ? REGION_APERTURE_CONFIG
+    : {
+        standard_template_code: "R" as const,
+        x_size: rect.width,
+        y_size: rect.height,
+      }
+  return { rect, aperture, isRegion }
 }
 
 export const getApertureConfigFromPcbSmtpad = (
@@ -862,30 +888,8 @@ function getAllApertureTemplateConfigsForLayer({
           : 0
         addConfigIfNew(getApertureConfigFromPillPcbHole(elm, soldermaskMargin))
       } else if (isRectangularHole(elm)) {
-        const soldermaskMargin = isSoldermaskLayer
-          ? (elm.soldermask_margin ?? 0)
-          : 0
-        const { width, height, ccwRotation } = getRectangularHoleDimensions(elm)
-        const openingWidth = width + soldermaskMargin * 2
-        const openingHeight = height + soldermaskMargin * 2
-        if (openingWidth <= 0 || openingHeight <= 0) {
-          continue
-        }
-        if (
-          isGeometryChangingRectRotation({
-            width: openingWidth,
-            height: openingHeight,
-            ccwRotationDegrees: ccwRotation,
-          })
-        ) {
-          addConfigIfNew(REGION_APERTURE_CONFIG)
-        } else {
-          addConfigIfNew({
-            standard_template_code: "R",
-            x_size: openingWidth,
-            y_size: openingHeight,
-          })
-        }
+        const opening = getRectangularHoleOpening(elm, isSoldermaskLayer)
+        if (opening) addConfigIfNew(opening.aperture)
       } else
         console.warn("NOT IMPLEMENTED: drawing gerber for non circle holes")
     } else if (elm.type === "pcb_via") {
