@@ -284,13 +284,24 @@ export const getApertureConfigFromPcbSmtpadSoldermask = (
   if (elm.shape === "rect" || elm.shape === "rotated_rect") {
     const width = elm.width + soldermaskMargin * 2
     const height = elm.height + soldermaskMargin * 2
-    const cornerRadius = getClampedRoundedRectCornerRadius(
-      width,
-      height,
-      "corner_radius" in elm && typeof elm.corner_radius === "number"
-        ? elm.corner_radius + soldermaskMargin
-        : undefined,
+    if (width <= 0 || height <= 0) {
+      throw new Error(
+        `Invalid soldermask opening for SMT pad ${elm.pcb_smtpad_id}: soldermask_margin ${soldermaskMargin} must leave positive width and height`,
+      )
+    }
+    const padRadius = getClampedRoundedRectCornerRadius(
+      elm.width,
+      elm.height,
+      "corner_radius" in elm ? elm.corner_radius : undefined,
     )
+    const cornerRadius =
+      padRadius > 0
+        ? getClampedRoundedRectCornerRadius(
+            width,
+            height,
+            padRadius + soldermaskMargin,
+          )
+        : 0
 
     if (cornerRadius > 0) {
       return getRoundedRectApertureConfig(
@@ -312,9 +323,15 @@ export const getApertureConfigFromPcbSmtpadSoldermask = (
     }
   }
   if (elm.shape === "circle") {
+    const diameter = elm.radius * 2 + soldermaskMargin * 2
+    if (diameter <= 0) {
+      throw new Error(
+        `Invalid soldermask opening for SMT pad ${elm.pcb_smtpad_id}: soldermask_margin ${soldermaskMargin} must leave positive diameter`,
+      )
+    }
     return {
       standard_template_code: "C",
-      diameter: elm.radius * 2 + soldermaskMargin * 2,
+      diameter,
     }
   }
   if (elm.shape === "rotated_rect") {
@@ -332,6 +349,11 @@ export const getApertureConfigFromPcbSmtpadSoldermask = (
     }
     const width = elm.width + soldermaskMargin * 2
     const height = elm.height + soldermaskMargin * 2
+    if (width <= 0 || height <= 0) {
+      throw new Error(
+        `Invalid soldermask opening for SMT pad ${elm.pcb_smtpad_id}: soldermask_margin ${soldermaskMargin} must leave positive width and height`,
+      )
+    }
 
     return getPillApertureConfig(
       width,
@@ -569,9 +591,15 @@ export const getApertureConfigFromPcbPlatedHoleSoldermask = (
         "Invalid circle shape in getApertureConfigFromPcbPlatedHoleSoldermask: missing diameters",
       )
     }
+    const diameter = elm.outer_diameter + soldermaskMargin * 2
+    if (diameter <= 0) {
+      throw new Error(
+        `Invalid soldermask opening for plated hole ${elm.pcb_plated_hole_id}: soldermask_margin ${soldermaskMargin} must leave positive diameter`,
+      )
+    }
     return {
       standard_template_code: "C",
-      diameter: elm.outer_diameter + soldermaskMargin * 2,
+      diameter,
     }
   }
 
@@ -581,12 +609,17 @@ export const getApertureConfigFromPcbPlatedHoleSoldermask = (
         "Invalid pill shape in getApertureConfigFromPcbPlatedHoleSoldermask: missing dimensions",
       )
     }
+    const width =
+      Math.max(elm.outer_width, elm.hole_width) + soldermaskMargin * 2
+    const height =
+      Math.max(elm.outer_height, elm.hole_height) + soldermaskMargin * 2
+    if (width <= 0 || height <= 0) {
+      throw new Error(
+        `Invalid soldermask opening for plated hole ${elm.pcb_plated_hole_id}: soldermask_margin ${soldermaskMargin} must leave positive width and height`,
+      )
+    }
 
-    return getPillApertureConfig(
-      Math.max(elm.outer_width, elm.hole_width) + soldermaskMargin * 2,
-      Math.max(elm.outer_height, elm.hole_height) + soldermaskMargin * 2,
-      elm.ccw_rotation ?? 0,
-    )
+    return getPillApertureConfig(width, height, elm.ccw_rotation ?? 0)
   }
 
   const shape = elm.shape
@@ -747,6 +780,9 @@ function getAllApertureTemplateConfigsForLayer({
     if (elm.type === "pcb_smtpad") {
       if (isFabricationLayer) continue
       if (elm.layer === layer) {
+        if (isSoldermaskLayer && elm.is_covered_with_solder_mask === true) {
+          continue
+        }
         if (elm.shape === "polygon") {
           addConfigIfNew(REGION_APERTURE_CONFIG)
           continue
@@ -933,7 +969,8 @@ function getAllApertureTemplateConfigsForLayer({
 
     if (elm.type === "pcb_smtpad" && elm.shape === "rotated_rect") {
       if (elm.layer !== layer) return false
-      return isCopperLayer || isSoldermaskLayer
+      if (isCopperLayer) return true
+      return isSoldermaskLayer && elm.is_covered_with_solder_mask !== true
     }
 
     if (
