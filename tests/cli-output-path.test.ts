@@ -117,6 +117,8 @@ test("four-layer board thickness in the exported Gerber ZIP", async () => {
   const job = jobs.length ? JSON.parse(await jobs[0].async("string")) : null
   const files = Object.keys(zip.files).sort()
   const thickness = job?.GeneralSpecs?.BoardThickness
+  expect(job?.GeneralSpecs?.Size).toEqual({ X: board.width, Y: board.height })
+  expect(job?.GeneralSpecs?.LayerNumber).toBe(board.num_layers)
   await expect(circuitJson).toMatchCircuitJsonPcbAndMessageSnapshot(
     import.meta.path,
     "board-thickness",

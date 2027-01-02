@@ -1,3 +1,6 @@
 export * from "./gerber-builder"
 export * from "./stringify-gerber"
-export * from "./convert-soup-to-gerber-commands"
+export {
+  convertCircuitJsonToGerberCommands,
+  convertSoupToGerberCommands,
+} from "./convert-soup-to-gerber-commands"
