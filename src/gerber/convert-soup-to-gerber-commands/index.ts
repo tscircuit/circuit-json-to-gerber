@@ -36,6 +36,7 @@ import {
 import type { PcbCutout } from "circuit-json"
 import { findApertureNumber } from "./findApertureNumber"
 import { getCommandHeaders } from "./getCommandHeaders"
+import { createBoardProfile } from "./createBoardProfile"
 import { getGerberLayerName } from "./getGerberLayerName"
 import { offsetPolygonOutline } from "./offsetPolygonOutline"
 import {
@@ -181,7 +182,14 @@ const getGerberInnerLayerName = (layerRef: LayerRef) => {
 export const convertCircuitJsonToGerberCommands = (
   circuitJson: AnyCircuitElement[],
   opts: { flip_y_axis?: boolean } = {},
-): LayerToGerberCommandsMap => {
+): LayerToGerberCommandsMap => buildGerberLayers(circuitJson, opts).layers
+
+// Keep the public command map unchanged. File export also needs the dimensions
+// of the final routed profile and the layer count used by the copper headers.
+export const buildGerberLayers = (
+  circuitJson: AnyCircuitElement[],
+  opts: { flip_y_axis?: boolean },
+) => {
   const boardOwners = createBoardOwnerMap(circuitJson)
   const standaloneViasByPosition = new Map<string, PcbVia[]>()
   for (const element of circuitJson) {
@@ -282,6 +290,7 @@ export const convertCircuitJsonToGerberCommands = (
     })
   }
 
+  const profile = createBoardProfile(glayers.Edge_Cuts)
   // Edgecuts has a single aperature
   glayers.Edge_Cuts.push(
     ...gerberBuilder()
@@ -1855,7 +1864,6 @@ export const convertCircuitJsonToGerberCommands = (
         // Skip boards when a panel exists
         if (hasPanel) continue
 
-        const glayer = glayers.Edge_Cuts
         const { width, height, center, outline } = element
         const gerberBuild = gerberBuilder().add("select_aperture", {
           aperture_number: 10,
@@ -1902,9 +1910,8 @@ export const convertCircuitJsonToGerberCommands = (
           }
         }
 
-        glayer.push(...gerberBuild.build())
+        profile.append(gerberBuild.build())
       } else if (element.type === "pcb_panel" && layer === "edgecut") {
-        const glayer = glayers.Edge_Cuts
         const panel = element
         const { width, height, center } = panel
         const gerberBuild = gerberBuilder()
@@ -1932,7 +1939,7 @@ export const convertCircuitJsonToGerberCommands = (
             y: mfy(center!.y - height! / 2),
           })
 
-        glayer.push(...gerberBuild.build())
+        profile.append(gerberBuild.build())
       } else if (element.type === "pcb_cutout") {
         if (layer === "edgecut") {
           // Skip cutouts that overlap the board edge — they are already merged
@@ -2060,7 +2067,7 @@ export const convertCircuitJsonToGerberCommands = (
     )
   }
 
-  return glayers
+  return { layers: glayers, layerCount, size: profile.size() }
 }
 
 /**

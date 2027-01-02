@@ -28,6 +28,10 @@ The output ZIP file will contain:
 - Unplated drill file (unplated.drl)
 - A Gerber Job file (`Gerber_job.gbrjob`) when all boards specify the same
   finite, positive thickness. `GeneralSpecs.BoardThickness` is in millimeters.
+  `GeneralSpecs.Size` gives the width and height of the routed profile in
+  millimeters, including the full panel when present. It is omitted if the
+  profile has no measurable area. `GeneralSpecs.LayerNumber` gives the copper
+  layer count when every board agrees with the exported copper stack.
 
 Check the thickness in the fabrication quote before ordering. A manufacturer
 may accept the job file without applying the thickness to the order.

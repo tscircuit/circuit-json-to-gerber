@@ -3,10 +3,8 @@ import {
   convertCircuitJsonToExcellonDrillCommandLayers,
   stringifyExcellonDrill,
 } from "./excellon-drill"
-import {
-  convertCircuitJsonToGerberCommands,
-  stringifyGerberCommandLayers,
-} from "./gerber"
+import { stringifyGerberCommandLayers } from "./gerber"
+import { buildGerberLayers } from "./gerber/convert-soup-to-gerber-commands"
 
 export type GerberFileMap = Record<string, string>
 
@@ -20,11 +18,11 @@ export const convertCircuitJsonToGerberFiles = (
   options: { flip_y_axis?: boolean } = {},
 ): GerberFileMap => {
   const { flip_y_axis = false } = options
-  const gerberCommandLayers = convertCircuitJsonToGerberCommands(circuitJson, {
+  const { layers, layerCount, size } = buildGerberLayers(circuitJson, {
     flip_y_axis,
   })
   const gerberFiles = Object.fromEntries(
-    Object.entries(stringifyGerberCommandLayers(gerberCommandLayers)).map(
+    Object.entries(stringifyGerberCommandLayers(layers)).map(
       ([layerName, contents]) => [`${layerName}.gbr`, contents],
     ),
   )
@@ -50,7 +48,18 @@ export const convertCircuitJsonToGerberFiles = (
     boards.every((board) => board.thickness === thickness)
   ) {
     files["Gerber_job.gbrjob"] = JSON.stringify(
-      { GeneralSpecs: { BoardThickness: thickness } },
+      {
+        GeneralSpecs: {
+          BoardThickness: thickness,
+          Size: size,
+          // Do not advertise a single stackup for inconsistent board inputs.
+          LayerNumber:
+            Number.isInteger(layerCount) &&
+            boards.every((board) => board.num_layers === layerCount)
+              ? layerCount
+              : undefined,
+        },
+      },
       null,
       2,
     )
